@@ -103,6 +103,7 @@
 	const statusOptions = ["active", "completed", "failed", "suspended", "all"];
 
 	onMount(async () => {
+		const recordId = tabService?.getActiveRecordId("FTO");
 		await loadPhases();
 		await loadCompetencies();
 		if (isEnvBrowser()) {
@@ -112,9 +113,11 @@
 			];
 			loading = false;
 			mounted = true;
+			if (recordId !== undefined) await selectAssignment(recordId);
 			return;
 		}
 		await loadAssignments();
+		if (recordId !== undefined) await selectAssignment(recordId);
 		mounted = true;
 	});
 
@@ -157,10 +160,10 @@
 				{ success: true, data: { entry: assignments.find(a => a.id === id)!, dors: [] } }
 			);
 			const raw = response?.data;
-			const fallback = assignments.find(a => a.id === id)!;
+			if (!response?.success || !raw?.entry) throw new Error("FTO assignment unavailable");
 			selectedDetail = {
-				assignment: raw?.entry || fallback,
-				dors: raw?.dors || [],
+				assignment: raw.entry,
+				dors: raw.dors || [],
 			};
 		} catch {
 			globalNotifications.error("Failed to load FTO assignment details");
@@ -169,6 +172,7 @@
 	}
 
 	function goBack() {
+		tabService?.clearActiveRecord("FTO");
 		selectedDetail = null;
 		showDorForm = false;
 		dorRatings = [];

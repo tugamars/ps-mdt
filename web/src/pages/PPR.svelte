@@ -84,6 +84,7 @@
 	const categoryOptions = ["all", "positive", "coaching", "disciplinary"];
 
 	onMount(async () => {
+		const recordId = tabService?.getActiveRecordId("PPR");
 		if (isEnvBrowser()) {
 			entries = [
 				{ id: 1, ppr_number: 'PPR-2026-00001', officer_name: 'Ofc. Williams', officer_citizenid: 'ABC123', author_name: 'Sgt. Johnson', category: 'positive', title: 'Outstanding response to bank robbery', incident_date: '2026-03-20', created_at: '2026-03-20T10:00:00Z' },
@@ -92,9 +93,11 @@
 			];
 			loading = false;
 			mounted = true;
+			if (recordId !== undefined) await selectEntry(recordId);
 			return;
 		}
 		await loadEntries();
+		if (recordId !== undefined) await selectEntry(recordId);
 		mounted = true;
 	});
 
@@ -122,7 +125,8 @@
 				{ id },
 				{ success: true, data: { entry: entries.find(e => e.id === id)!, notes: [] } }
 			);
-			const detail = response?.data || { entry: entries.find(e => e.id === id)!, notes: [] };
+			const detail = response?.data;
+			if (!response?.success || !detail?.entry) throw new Error("PPR entry unavailable");
 			selectedEntry = detail;
 			if (detail?.entry) {
 				editTitle = detail.entry.title || "";
@@ -138,6 +142,7 @@
 	}
 
 	function goBack() {
+		tabService?.clearActiveRecord("PPR");
 		selectedEntry = null;
 		noteContent = "";
 		editMode = false;

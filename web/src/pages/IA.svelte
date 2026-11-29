@@ -82,6 +82,7 @@
 	const statusOptions = ["all", "open", "under_review", "investigated", "sustained", "exonerated", "unfounded", "closed"];
 
 	onMount(async () => {
+		const recordId = tabService?.getActiveRecordId("IA");
 		if (isEnvBrowser()) {
 			complaints = [
 				{ id: 1, complaint_number: 'IA-2026-00001', complainant_name: 'John Smith', officer_name: 'Ofc. Williams', officer_badge: '1234', category: 'excessive_force', description: 'Officer used excessive force during a traffic stop.', status: 'open', assigned_to_name: null as any, created_at: '2026-03-20T10:00:00Z' },
@@ -90,10 +91,12 @@
 			];
 			loading = false;
 			mounted = true;
+			if (recordId !== undefined) await selectComplaint(recordId);
 			return;
 		}
 		loadDepartments();
 		await loadComplaints();
+		if (recordId !== undefined) await selectComplaint(recordId);
 		mounted = true;
 	});
 
@@ -153,6 +156,7 @@
 	}
 
 	function goBack() {
+		tabService?.clearActiveRecord("IA");
 		selectedComplaint = null;
 		noteContent = "";
 		editMode = false;
