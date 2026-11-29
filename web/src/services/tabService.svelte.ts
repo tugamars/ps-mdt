@@ -12,7 +12,8 @@ import {
 	validateTab,
 } from "../utils/tabValidation";
 
-export type RecordTab = "Reports" | "Cases" | "PPR" | "FTO" | "IA";
+export type RecordTab = "Reports" | "Cases" | "PPR" | "FTO" | "IA"
+	| "Citizens" | "Weapons" | "Evidence" | "BOLOs" | "Court Cases" | "Court Orders" | "Warrant Review" | "Legal Documents";
 
 export function createTabService() {
 	let activeTab = $state<MDTTab>("Dashboard");
@@ -114,6 +115,9 @@ export function createTabService() {
 			);
 			if (instance) {
 				instance.currentTab = tab;
+				if (instance.data?.record && instance.data.record.tab !== tab) {
+					delete instance.data.record;
+				}
 			} else {
 				console.warn(`MDT: Instance '${instanceId}' not found`);
 			}
@@ -135,9 +139,16 @@ export function createTabService() {
 
 		openRecord(tab: RecordTab, recordId: number): void {
 			if (!Number.isSafeInteger(recordId) || recordId <= 0) return;
+			this.openRoute(tab, recordId);
+		},
+
+		openRoute(tab: MDTTab, recordId?: number | string): boolean {
+			if (!validateTab(tab)) return false;
+			if (typeof recordId === "number" && (!Number.isSafeInteger(recordId) || recordId <= 0)) return false;
+			if (typeof recordId === "string" && !recordId.trim()) return false;
 			if (instances.length >= SECURITY_CONFIG.MAX_INSTANCES) {
 				globalNotifications.error(`Maximum ${SECURITY_CONFIG.MAX_INSTANCES} tabs allowed`);
-				return;
+				return false;
 			}
 
 			const timestamp = Date.now();
@@ -145,8 +156,40 @@ export function createTabService() {
 			for (let suffix = 1; this.hasInstance(instanceId); suffix++) {
 				instanceId = `instance-${timestamp}-${suffix}` as ComponentId;
 			}
-			this.addInstance(instanceId, tab, { record: { tab, id: recordId } });
-			this.setInstanceTab(instanceId, tab);
+			const instanceName = recordId === undefined ? `Instance ${instances.length + 1}` : tab;
+			const data = recordId === undefined ? undefined : { record: { tab, id: recordId } };
+			this.addInstance(instanceId, instanceName, data, tab);
+			return true;
+		},
+
+		navigate(tab: MDTTab): void {
+			const active = this.getActiveInstance();
+			if (active) this.setInstanceTab(active.id, tab);
+			else this.setActiveTab(tab);
+		},
+
+		openInNewTab(event: MouseEvent, tab: MDTTab, recordId?: number | string): void {
+			event.preventDefault();
+			event.stopPropagation();
+			this.openRoute(tab, recordId);
+		},
+
+		recordLink(tab: MDTTab, id: number | string, select: () => void) {
+			return {
+				onclick: () => {
+					this.rememberRecord(tab, id);
+					select();
+				},
+				oncontextmenu: (event: MouseEvent) => this.openInNewTab(event, tab, id),
+			};
+		},
+
+		rememberRecord(tab: MDTTab, id: number | string): void {
+			const instance = this.getActiveInstance();
+			if (instance?.currentTab === tab) {
+				instance.data ??= {};
+				instance.data.record = { tab, id };
+			}
 		},
 
 		getActiveRecordId(tab: RecordTab): number | undefined {
@@ -158,12 +201,20 @@ export function createTabService() {
 			return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? id : undefined;
 		},
 
-		clearActiveRecord(tab: RecordTab): void {
+		getActiveTextRecordId(tab: MDTTab): string | undefined {
+			const instance = this.getActiveInstance();
+			const record = instance?.data?.record;
+			if (instance?.currentTab === tab && record?.tab === tab && typeof record.id === "string") {
+				return record.id;
+			}
+		},
+
+		clearActiveRecord(tab: MDTTab): void {
 			const instance = this.getActiveInstance();
 			if (instance?.currentTab === tab && instance.data?.record?.tab === tab) delete instance.data.record;
 		},
 
-		addInstance(id: ComponentId, instanceName: string, data?: any): void {
+		addInstance(id: ComponentId, instanceName: string, data?: any, currentTab: MDTTab = "Dashboard"): void {
 			// Security validation first
 			if (!validateInstanceCreation(id, instanceName)) {
 				return;
@@ -185,11 +236,10 @@ export function createTabService() {
 			// Deactivate all other instances
 			instances.forEach((instance) => (instance.isActive = false));
 
-			// Add new instance - always starts on Dashboard
 			const newInstance: TabInstance = {
 				id,
 				instanceName,
-				currentTab: "Dashboard",
+				currentTab,
 				isActive: true,
 				data: validatedData,
 			};

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { MDT_TABS, NAV_GROUPS, DOJ_NAV_GROUPS, TAB_TO_COMPONENT_MAP, getTabsForJob, type MDTTab, type NavGroup } from "../constants";
+	import { MDT_TABS, NAV_GROUPS, DOJ_NAV_GROUPS, TAB_TO_COMPONENT_MAP, getTabsForJob, type NavGroup } from "../constants";
 	import type { createTabService } from "../services/tabService.svelte";
 	import type { AuthService } from "../services/authService.svelte";
 	import { moduleService } from "../services/moduleService.svelte";
@@ -38,15 +38,6 @@
 
 	function toggleGroup(groupId: string) {
 		collapsedGroups[groupId] = !collapsedGroups[groupId];
-	}
-
-	function handleTabClick(tab: { name: string; icon: string }) {
-		const activeInstance = tabService.getActiveInstance();
-		if (activeInstance) {
-			tabService.setInstanceTab(activeInstance.id, tab.name as MDTTab);
-		} else {
-			tabService.setActiveTab(tab.name as MDTTab);
-		}
 	}
 
 	function getTabData(tabName: string) {
@@ -132,7 +123,8 @@
 								<button
 									class="nav-pill grouped"
 									class:active={activeTab === tab.name}
-									onclick={() => handleTabClick(tab)}
+									onclick={() => tabService.navigate(tab.name)}
+									oncontextmenu={(event) => tabService.openInNewTab(event, tab.name)}
 								>
 									<span class="material-icons nav-icon">{tab.icon}</span>
 									<span>{tab.name}</span>
@@ -150,7 +142,8 @@
 					<button
 						class="nav-pill"
 						class:active={activeTab === tab.name}
-						onclick={() => handleTabClick(tab)}
+						onclick={() => tabService.navigate(tab.name)}
+						oncontextmenu={(event) => tabService.openInNewTab(event, tab.name)}
 					>
 						<span class="material-icons nav-icon">{tab.icon}</span>
 						<span class:hide={collapsed}>{tab.name}</span>

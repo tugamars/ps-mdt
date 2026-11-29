@@ -11,7 +11,7 @@ import type {
 } from "../schemas/persistenceSchema";
 
 export interface InstancePersistenceData {
-	record?: { tab: MDTTab; id: number };
+	record?: { tab: MDTTab; id: number | string };
 	rosterOfficerId?: string;
 	"report-page"?: ReportPageData;
 	"citizens-page"?: CitizensPageData;
