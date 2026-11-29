@@ -33,6 +33,7 @@
 	}
 
 	interface Award {
+		imageUrl?: string;
 		id: number;
 		name: string;
 		description: string;
@@ -93,7 +94,7 @@
 				stats: OfficerStats;
 				awards: Award[];
 				leaderboard: LeaderboardEntry[];
-			}>(NUI_EVENTS.AWARDS.GET_AWARDS_DATA, { jobType }, null);
+			} | null>(NUI_EVENTS.AWARDS.GET_AWARDS_DATA, { jobType }, null);
 			if (data) {
 				myStats = data.stats || myStats;
 				awards = data.awards || [];
@@ -213,7 +214,11 @@
 					<div class="awards-list">
 						{#each earnedAwards as award (award.id)}
 							<div class="award-row earned">
-								<span class="material-icons award-icon">{award.icon}</span>
+								{#if award.imageUrl}
+                                    <img class="award-icon award-image" src={award.imageUrl} alt="" />
+                                {:else}
+                                    <span class="material-icons award-icon">{award.icon}</span>
+                                {/if}
 								<div class="award-info">
 									<span class="award-name">{award.name}</span>
 									<span class="award-desc">{award.description}</span>
@@ -237,7 +242,11 @@
 					<div class="awards-list">
 						{#each inProgressAwards as award (award.id)}
 							<div class="award-row">
-								<span class="material-icons award-icon">{award.icon}</span>
+								{#if award.imageUrl}
+                                    <img class="award-icon award-image" src={award.imageUrl} alt="" />
+                                {:else}
+                                    <span class="material-icons award-icon">{award.icon}</span>
+                                {/if}
 								<div class="award-info">
 									<span class="award-name">{award.name}</span>
 									<span class="award-desc">{award.description}</span>
@@ -434,6 +443,8 @@
 	.award-row:hover { background: rgba(255, 255, 255, 0.015); }
 
 	.award-row.earned { background: rgba(255, 255, 255, 0.01); }
+
+	.award-image { width: 22px; height: 22px; object-fit: contain; }
 
 	.award-icon {
 		font-size: 16px;

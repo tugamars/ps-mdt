@@ -1,3 +1,4 @@
+local OfficerAwardData = require 'server.officer_awards'
 local resourceName = tostring(GetCurrentResourceName())
 
 local function resolvePoliceJobName(source)
@@ -446,12 +447,12 @@ end)
 
 ps.registerCallback(resourceName .. ':server:getAwardConfigs', function(source)
     local src = source
-    if not CheckAuth(src) then return {} end
+    if not CheckAuth(src) or not CheckPermission(src, 'management_settings') then return {} end
 
     local rows = MySQL.query.await([[
-        SELECT id, name, description, icon, category, goal_type, goal_amount
+        SELECT id, name, description, icon, category, goal_type, goal_amount, image_url, display_order, show_on_profile
         FROM mdt_awards
-        ORDER BY id ASC
+        ORDER BY display_order, id
     ]])
 
     local result = {}
@@ -461,6 +462,9 @@ ps.registerCallback(resourceName .. ':server:getAwardConfigs', function(source)
             name = row.name,
             description = row.description or '',
             icon = row.icon or 'emoji_events',
+            imageUrl = row.image_url,
+            displayOrder = row.display_order,
+            showOnProfile = row.show_on_profile == true or tonumber(row.show_on_profile) == 1,
             category = row.category or 'general',
             goalType = row.goal_type,
             goalAmount = tonumber(row.goal_amount) or 1,
@@ -471,9 +475,11 @@ end)
 
 ps.registerCallback(resourceName .. ':server:saveAward', function(source, payload)
     local src = source
-    if not CheckAuth(src) then return { success = false, message = 'Unauthorized' } end
+    if not CheckAuth(src) or not CheckPermission(src, 'management_settings') then return { success = false, message = 'Unauthorized' } end
 
-    payload = payload or {}
+    if type(payload) ~= 'table' then
+        return { success = false, message = 'Invalid award' }
+    end
     local name = payload.name
     local description = payload.description or ''
     local icon = payload.icon or 'emoji_events'
@@ -481,28 +487,73 @@ ps.registerCallback(resourceName .. ':server:saveAward', function(source, payloa
     local goalType = payload.goalType
     local goalAmount = tonumber(payload.goalAmount) or 1
 
-    if not name or name == '' then
+    if type(name) ~= 'string' or #name > 100 or not name:find('%S') then
         return { success = false, message = 'Award name is required' }
     end
-    if not goalType or goalType == '' then
+    if type(goalType) ~= 'string' or #goalType > 50 or not goalType:find('%S') then
         return { success = false, message = 'Goal type is required' }
     end
 
-    local id = payload.id and tonumber(payload.id)
+    if goalType == 'manual' then goalAmount = 1 end
+    if goalAmount < 1 or goalAmount > 4294967295 or goalAmount % 1 ~= 0
+        or type(description) ~= 'string' or #description > 255
+        or type(icon) ~= 'string' or #icon > 50
+        or type(category) ~= 'string' or #category > 50 then
+        return { success = false, message = 'Invalid award fields' }
+    end
+
+    local displayOrder = payload.displayOrder == nil and 1000 or tonumber(payload.displayOrder)
+    if not displayOrder or displayOrder < 0 or displayOrder > 999999 or displayOrder % 1 ~= 0 then
+        return { success = false, message = 'Display order must be a whole number from 0 to 999999' }
+    end
+    local showOnProfile = payload.showOnProfile ~= false and 1 or 0
+
+    local id = tonumber(payload.id)
+    if id and (id < 1 or id > 4294967295 or id % 1 ~= 0
+        or not MySQL.scalar.await('SELECT 1 FROM mdt_awards WHERE id = ?', { id })) then
+        return { success = false, message = 'Award is unavailable' }
+    end
+
+    local imageUrl = ''
+    local changeImage = payload.removeImage == true
+    if payload.imageData ~= nil then
+        local data = payload.imageData
+        if type(data) ~= 'string' or #data > 349560 then
+            return { success = false, message = 'Award image must be 256 KB or smaller' }
+        end
+        local format, content = data:match('^data:image/(%a+);base64,([A-Za-z0-9+/]+=*)$')
+        local signatures = { png = 'iVBORw0KGgo', jpeg = '/9j/', webp = 'UklGR' }
+        if not format or not signatures[format] or content:sub(1, #signatures[format]) ~= signatures[format] then
+            return { success = false, message = 'Choose a PNG, JPEG or WebP image' }
+        end
+        if not FiveManageUpload then
+            return { success = false, message = 'Image upload is unavailable' }
+        end
+        local url, err = FiveManageUpload(data, 'award.' .. format)
+        if not url then
+            return { success = false, message = err or 'Failed to upload award image' }
+        end
+        imageUrl = url
+        changeImage = true
+    end
 
     if id then
         -- Update existing
         MySQL.update.await([[
             UPDATE mdt_awards
-            SET name = ?, description = ?, icon = ?, category = ?, goal_type = ?, goal_amount = ?
+            SET name = ?, description = ?, icon = ?, category = ?, goal_type = ?, goal_amount = ?,
+                image_url = CASE WHEN ? THEN NULLIF(?, '') ELSE image_url END,
+                display_order = ?, show_on_profile = ?
             WHERE id = ?
-        ]], { name, description, icon, category, goalType, goalAmount, id })
+        ]], { name, description, icon, category, goalType, goalAmount,
+            changeImage and 1 or 0, imageUrl, displayOrder, showOnProfile, id })
     else
         -- Create new
         id = MySQL.insert.await([[
-            INSERT INTO mdt_awards (name, description, icon, category, goal_type, goal_amount)
-            VALUES (?, ?, ?, ?, ?, ?)
-        ]], { name, description, icon, category, goalType, goalAmount })
+            INSERT INTO mdt_awards
+                (name, description, icon, category, goal_type, goal_amount, image_url, display_order, show_on_profile)
+            VALUES (?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?)
+        ]], { name, description, icon, category, goalType, goalAmount, imageUrl, displayOrder, showOnProfile })
     end
 
     if not id then
@@ -514,7 +565,7 @@ end)
 
 ps.registerCallback(resourceName .. ':server:deleteAward', function(source, payload)
     local src = source
-    if not CheckAuth(src) then return { success = false, message = 'Unauthorized' } end
+    if not CheckAuth(src) or not CheckPermission(src, 'management_settings') then return { success = false, message = 'Unauthorized' } end
 
     payload = payload or {}
     local id = tonumber(payload.id)
@@ -545,98 +596,16 @@ ps.registerCallback(resourceName .. ':server:getAwardsData', function(source, pa
         end
     end
 
-    -- Get officer's stats from reports
-    local reportCount = tonumber(MySQL.scalar.await(
-        'SELECT COUNT(*) FROM mdt_reports WHERE author = ?', { citizenid }
-    )) or 0
-
-    local arrestCount = tonumber(MySQL.scalar.await(
-        'SELECT COUNT(*) FROM mdt_reports WHERE author = ? AND type = ?', { citizenid, 'Arrest Report' }
-    )) or 0
-
-    local caseCount = tonumber(MySQL.scalar.await(
-        'SELECT COUNT(DISTINCT co.case_id) FROM mdt_case_officers co WHERE co.citizenid = ?', { citizenid }
-    )) or 0
-
-    local evidenceCount = tonumber(MySQL.scalar.await(
-        'SELECT COUNT(*) FROM mdt_evidence_items WHERE created_by = ?', { citizenid }
-    )) or 0
-
-    -- BOLOs linked via reports the officer authored
-    local boloCount = tonumber(MySQL.scalar.await(
-        'SELECT COUNT(*) FROM mdt_bolos b INNER JOIN mdt_reports r ON r.id = b.reportId WHERE r.author = ?', { citizenid }
-    )) or 0
-
-    -- Warrants linked via reports the officer authored
-    local warrantCount = tonumber(MySQL.scalar.await(
-        'SELECT COUNT(*) FROM mdt_reports_warrants w INNER JOIN mdt_reports r ON r.id = w.reportid WHERE r.author = ?', { citizenid }
-    )) or 0
-
-    local totalFined = tonumber(MySQL.scalar.await(
-        'SELECT COALESCE(SUM(rc.fine), 0) FROM mdt_reports_charges rc INNER JOIN mdt_reports r ON r.id = rc.reportid WHERE r.author = ?', { citizenid }
-    )) or 0
-
-    local totalMonths = tonumber(MySQL.scalar.await(
-        'SELECT COALESCE(SUM(rc.time), 0) FROM mdt_reports_charges rc INNER JOIN mdt_reports r ON r.id = rc.reportid WHERE r.author = ?', { citizenid }
-    )) or 0
-
-    local citations = tonumber(MySQL.scalar.await(
-        'SELECT COUNT(*) FROM mdt_reports WHERE author = ? AND type = ?', { citizenid, 'Citation' }
-    )) or 0
-
+    local statMap = OfficerAwardData.getStats(citizenid)
     local myStats = {
         name = playerName,
         callsign = callsign,
         rank = rank,
-        reports = reportCount,
-        arrests = arrestCount,
-        cases = caseCount,
-        evidence = evidenceCount,
-        bolos = boloCount,
-        warrants = warrantCount,
-        totalFined = totalFined,
-        totalMonths = totalMonths,
-        citations = citations,
     }
-
-    -- Map stat names to goal types
-    local statMap = {
-        reports = reportCount,
-        arrests = arrestCount,
-        cases = caseCount,
-        evidence = evidenceCount,
-        bolos = boloCount,
-        warrants = warrantCount,
-        totalFined = totalFined,
-        totalMonths = totalMonths,
-        citations = citations,
-    }
-
-    -- Get award configs and compute progress
-    local awardRows = MySQL.query.await([[
-        SELECT id, name, description, icon, category, goal_type, goal_amount
-        FROM mdt_awards ORDER BY id ASC
-    ]])
-
-    local awards = {}
-    for _, row in ipairs(awardRows or {}) do
-        local progress = statMap[row.goal_type] or 0
-        local goalAmount = tonumber(row.goal_amount) or 1
-        local earned = progress >= goalAmount
-
-        awards[#awards + 1] = {
-            id = row.id,
-            name = row.name,
-            description = row.description or '',
-            icon = row.icon or 'emoji_events',
-            category = row.category or 'general',
-            goalType = row.goal_type,
-            goalAmount = goalAmount,
-            progress = progress,
-            earned = earned,
-            earnedDate = earned and os.date('%Y-%m-%d') or nil,
-        }
+    for key, value in pairs(statMap) do
+        myStats[key] = value
     end
+    local awards = OfficerAwardData.getAwards(citizenid, false, statMap)
 
     -- Build leaderboard from all officers who have filed reports
     local leaderboardRows = MySQL.query.await([[

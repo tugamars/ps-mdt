@@ -9,12 +9,16 @@
 		name: string;
 		description: string;
 		icon: string;
+		imageUrl?: string;
+		displayOrder?: number;
+		showOnProfile?: boolean;
 		category: string;
 		goalType: string;
 		goalAmount: number;
 	}
 
 	const GOAL_TYPES = [
+		{ value: "manual", label: "Manually assigned" },
 		{ value: "reports", label: "Reports Filed" },
 		{ value: "arrests", label: "Arrest Reports" },
 		{ value: "cases", label: "Cases Worked" },
@@ -44,7 +48,42 @@
 	let formIcon = $state("description");
 	let formCategory = $state("");
 	let formGoalType = $state("reports");
-	let formGoalAmount = $state(1);
+	let formDisplayOrder = $state<number | undefined>(1000);
+	let formShowOnProfile = $state(true);
+	let orderedAwards = $derived([...awards].sort((a, b) =>
+		(a.displayOrder ?? 1000) - (b.displayOrder ?? 1000) || a.id - b.id,
+	));
+	let formGoalAmount = $state<number | undefined>(1);
+    let formImageUrl = $state<string>();
+    let imageFile = $state<File>();
+    let removeImage = $state(false);
+    let fileInput = $state<HTMLInputElement>();
+
+    function clearImage() {
+        imageFile = undefined;
+        if (fileInput) fileInput.value = "";
+    }
+
+    function chooseImage(event: Event & { currentTarget: HTMLInputElement }) {
+        const file = event.currentTarget.files?.[0];
+        if (!file) return;
+        if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 256 * 1024) {
+            showStatus("Choose a PNG, JPEG or WebP image up to 256 KB", "error");
+            clearImage();
+            return;
+        }
+        imageFile = file;
+        removeImage = false;
+    }
+
+    function readImage(file: File): Promise<string> {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(reader.error);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(file);
+        });
+    }
 
 	function showStatus(text: string, type: "success" | "error" = "success") {
 		statusMessage = { text, type };
@@ -57,8 +96,13 @@
 		formIcon = "description";
 		formCategory = "";
 		formGoalType = "reports";
+		formDisplayOrder = 1000;
+		formShowOnProfile = true;
 		formGoalAmount = 1;
 		editingId = null;
+        formImageUrl = undefined;
+        removeImage = false;
+        clearImage();
 	}
 
 	function startEdit(award: AwardConfig) {
@@ -68,38 +112,53 @@
 		formIcon = award.icon;
 		formCategory = award.category;
 		formGoalType = award.goalType;
+		formDisplayOrder = award.displayOrder ?? 1000;
+		formShowOnProfile = award.showOnProfile !== false;
 		formGoalAmount = award.goalAmount;
+        formImageUrl = award.imageUrl;
+        removeImage = false;
+        clearImage();
 	}
 
 	async function handleSave() {
 		const name = formName.trim();
 		const desc = formDesc.trim();
 		const category = formCategory.trim();
-		if (!name || !desc || !category || formGoalAmount < 1) {
+		const goalAmount = formGoalType === "manual" ? 1 : formGoalAmount;
+        if (isSubmitting) return;
+        if (!name || !desc || !category || goalAmount === undefined || goalAmount < 1 || !Number.isInteger(goalAmount)) {
 			showStatus("Fill in all fields", "error");
+			return;
+		}
+
+		const displayOrder = formDisplayOrder;
+		if (displayOrder === undefined || !Number.isInteger(displayOrder) || displayOrder < 0 || displayOrder > 999999) {
+			showStatus("Display order must be a whole number from 0 to 999999", "error");
 			return;
 		}
 
 		const payload = {
 			id: editingId,
 			name, description: desc, icon: formIcon,
-			category, goalType: formGoalType, goalAmount: formGoalAmount,
+			category, goalType: formGoalType, goalAmount, removeImage, displayOrder, showOnProfile: formShowOnProfile,
 		};
-
-		if (isEnvBrowser()) {
-			if (editingId) {
-				awards = awards.map(a => a.id === editingId ? { ...a, ...payload } as AwardConfig : a);
-			} else {
-				awards = [...awards, { ...payload, id: Date.now() } as AwardConfig];
-			}
-			resetForm();
-			return;
-		}
 
 		try {
 			isSubmitting = true;
+			const imageData = imageFile ? await readImage(imageFile) : undefined;
+			if (isEnvBrowser()) {
+				const imageUrl = imageData ?? (removeImage ? undefined : formImageUrl);
+				if (editingId !== null) {
+					const id = editingId;
+					awards = awards.map(a => a.id === id ? { ...payload, id, imageUrl } : a);
+				} else {
+					awards = [...awards, { ...payload, id: Date.now(), imageUrl }];
+				}
+				resetForm();
+				return;
+			}
 			const result = await fetchNui<{ success: boolean; message?: string }>(
-				NUI_EVENTS.AWARDS.SAVE_AWARD, payload, { success: false }
+				NUI_EVENTS.AWARDS.SAVE_AWARD, { ...payload, imageData }, { success: false }
 			);
 			if (result?.success) {
 				showStatus(editingId ? "Award updated" : "Award created");
@@ -187,7 +246,34 @@
 					<option value={gt.value}>{gt.label}</option>
 				{/each}
 			</select>
-			<input class="form-input goal-input" type="number" min="1" bind:value={formGoalAmount} placeholder="Goal" />
+			{#if formGoalType !== "manual"}
+				<input class="form-input goal-input" type="number" min="1" bind:value={formGoalAmount} placeholder="Goal" />
+			{/if}
+		</div>
+		<div class="form-row upload-row">
+			<label title="Lower numbers appear first">
+				Display order
+				<input class="form-input order-input" type="number" min="0" max="999999" bind:value={formDisplayOrder} disabled={isSubmitting} />
+			</label>
+			<label>
+				<input type="checkbox" bind:checked={formShowOnProfile} disabled={isSubmitting} />
+				Show on profile
+			</label>
+		</div>
+		<div class="form-row upload-row">
+			{#if formImageUrl && !removeImage && !imageFile}
+				<img class="award-image" src={formImageUrl} alt="Current award image" />
+			{/if}
+			<label>
+				Award image
+				<input bind:this={fileInput} type="file" accept="image/png,image/jpeg,image/webp" onchange={chooseImage} disabled={isSubmitting} />
+			</label>
+			{#if imageFile || (formImageUrl && !removeImage)}
+				<button class="btn-cancel" disabled={isSubmitting} onclick={() => {
+					removeImage = !imageFile;
+					clearImage();
+				}}>{imageFile ? "Clear selection" : "Remove image"}</button>
+			{/if}
 		</div>
 		<div class="form-row">
 			<input class="form-input desc-input" type="text" placeholder="Description..." bind:value={formDesc} maxlength="100" />
@@ -206,7 +292,7 @@
 			<div class="form-actions">
 				{#if editingId}
 					<button class="btn-save" onclick={handleSave} disabled={isSubmitting}>Update</button>
-					<button class="btn-cancel" onclick={resetForm}>Cancel</button>
+					<button class="btn-cancel" onclick={resetForm} disabled={isSubmitting}>Cancel</button>
 				{:else}
 					<button class="btn-create" onclick={handleSave} disabled={!formName.trim() || !formDesc.trim() || !formCategory.trim() || isSubmitting}>
 						{isSubmitting ? "..." : "+ Add"}
@@ -223,20 +309,26 @@
 		</div>
 	{:else}
 		<div class="awards-list">
-			{#each awards as award (award.id)}
+			{#each orderedAwards as award (award.id)}
 				<div class="award-row" class:editing={editingId === award.id}>
-					<span class="material-icons row-icon">{award.icon}</span>
+					{#if award.imageUrl}
+						<img class="award-image" src={award.imageUrl} alt="" />
+					{:else}
+						<span class="material-icons row-icon">{award.icon}</span>
+					{/if}
 					<div class="row-info">
 						<span class="row-name">{award.name}</span>
 						<span class="row-desc">{award.description}</span>
 					</div>
 					<span class="row-category">{award.category}</span>
-					<span class="row-goal">{getGoalTypeLabel(award.goalType)}: {award.goalAmount.toLocaleString()}</span>
+					<span class="row-goal">{getGoalTypeLabel(award.goalType)}{#if award.goalType !== "manual"}: {award.goalAmount.toLocaleString()}{/if}</span>
+					<span class="row-goal" title="Display order">Order {award.displayOrder ?? 1000}</span>
+					<span class="row-goal">{award.showOnProfile === false ? "Hidden on profile" : "Shown on profile"}</span>
 					<div class="row-actions">
-						<button class="action-btn edit-btn" onclick={() => startEdit(award)} title="Edit">
+						<button class="action-btn edit-btn" onclick={() => startEdit(award)} disabled={isSubmitting} title="Edit">
 							<span class="material-icons">edit</span>
 						</button>
-						<button class="action-btn delete-btn" onclick={() => handleDelete(award)} title="Delete">
+						<button class="action-btn delete-btn" onclick={() => handleDelete(award)} disabled={isSubmitting} title="Delete">
 							<span class="material-icons">delete</span>
 						</button>
 					</div>
@@ -411,6 +503,12 @@
 
 	.award-row:hover { background: rgba(255, 255, 255, 0.02); }
 	.award-row.editing { background: rgba(var(--accent-rgb), 0.03); }
+
+	.upload-row { min-height: 22px; font-size: 10px; }
+	.upload-row label { display: flex; align-items: center; gap: 8px; }
+	.upload-row input { font-size: inherit; max-width: 210px; }
+	.order-input { width: 65px; }
+	.award-image { width: 20px; height: 20px; object-fit: contain; flex-shrink: 0; }
 
 	.row-icon {
 		font-size: 16px;
