@@ -235,9 +235,15 @@ end)
 -- Get the current player's permissions based on their job + grade
 ps.registerCallback(tostring(GetCurrentResourceName())..':server:getMyPermissions', function(source)
     local src = source
-    if not CheckAuth(src, false) then return { permissions = {} } end
+    local debugPermissions = GetConvarInt('ps-mdt:debugPermissions', 0) == 1
+    local debugPrefix = ('[ps-mdt:getMyPermissions] source=%s'):format(src)
+    if not CheckAuth(src, false) then
+        if debugPermissions then print(debugPrefix .. ' authorization failed') end
+        return { permissions = {} }
+    end
 
-    local jobName = ps.getJobName(src) or 'police'
+    local frameworkJobName = ps.getJobName(src)
+    local jobName = frameworkJobName or 'police'
     local jobData = ps.getJobData and ps.getJobData(src) or nil
     local gradeValue = 0
     local isBoss = false
@@ -251,18 +257,38 @@ ps.registerCallback(tostring(GetCurrentResourceName())..':server:getMyPermission
         end
     end
 
+    local gradeStr = tostring(gradeValue)
+    local numericGrade = tonumber(gradeStr)
+    if debugPermissions then
+        print(('%s frameworkJob=%s lookupJob=%s rawGrade=%s resolvedGrade=%s sqlGrade=%s'):format(
+            debugPrefix,
+            tostring(frameworkJobName),
+            jobName,
+            jobData and jobData.grade ~= nil and json.encode(jobData.grade) or 'nil',
+            gradeStr,
+            tostring(numericGrade)
+        ))
+    end
+
     -- Boss gets all permissions
     if isBoss or (ps.isBoss and ps.isBoss(src)) then
         local allPerms = (Config and Config.ManagementPermissions) or {}
+        if debugPermissions then print(debugPrefix .. ' using boss permissions') end
         return { permissions = appendAcePermissions(src, allPerms), isBoss = true }
     end
 
-    local gradeStr = tostring(gradeValue)
-
     -- Check database for stored permissions
-    local row = MySQL.single.await('SELECT permissions FROM mdt_permission_roles WHERE job = ? AND grade = ?', { jobName, tonumber(gradeStr) })
+    local row = MySQL.single.await('SELECT permissions FROM mdt_permission_roles WHERE job = ? AND grade = ?', { jobName, numericGrade })
+    if debugPermissions then
+        print(debugPrefix .. ' mdt_permission_roles result=' .. (row and json.encode(row) or 'nil'))
+    end
     if row and row.permissions then
         local ok, decoded = pcall(json.decode, row.permissions)
+        if debugPermissions then
+            print(('%s decodeOk=%s decodedType=%s decoded=%s'):format(
+                debugPrefix, tostring(ok), type(decoded), ok and json.encode(decoded) or tostring(decoded)
+            ))
+        end
         if ok and type(decoded) == 'table' then
             return { permissions = appendAcePermissions(src, decoded), isBoss = false }
         end
@@ -271,9 +297,13 @@ ps.registerCallback(tostring(GetCurrentResourceName())..':server:getMyPermission
     -- Check config defaults
     local defaults = Config and Config.PermissionDefaults and Config.PermissionDefaults[jobName]
     if defaults and defaults[gradeStr] then
+        if debugPermissions then
+            print(debugPrefix .. ' using config defaults=' .. json.encode(defaults[gradeStr]))
+        end
         return { permissions = appendAcePermissions(src, defaults[gradeStr]), isBoss = false }
     end
 
     -- No permissions found for this grade
+    if debugPermissions then print(debugPrefix .. ' no matching permissions, returning empty role permissions') end
     return { permissions = appendAcePermissions(src, {}), isBoss = false }
 end)
