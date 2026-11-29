@@ -49,3 +49,13 @@ RegisterNUICallback('updateMyOfficerProfile', function(data, cb)
     if not MDTOpen then cb({ success = false }) return end
     cb(ps.callback('ps-mdt:server:updateMyOfficerProfile', data) or { success = false })
 end)
+
+RegisterNUICallback('getOfficerAwards', function(data, cb)
+    if not MDTOpen then cb({ success = false }) return end
+    cb(ps.callback('ps-mdt:server:getOfficerAwards', data) or { success = false })
+end)
+
+RegisterNUICallback('setOfficerAward', function(data, cb)
+    if not MDTOpen then cb({ success = false }) return end
+    cb(ps.callback('ps-mdt:server:setOfficerAward', data) or { success = false })
+end)

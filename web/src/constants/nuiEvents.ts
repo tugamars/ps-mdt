@@ -127,6 +127,8 @@ export const NUI_EVENTS = {
 	},
 	ROSTER: {
 		GET_ROSTER: "getRoster",
+		GET_OFFICER_AWARDS: "getOfficerAwards",
+		SET_OFFICER_AWARD: "setOfficerAward",
 		UPDATE_ROSTER: "updateRoster",
 		ADD_OFFICER: "addOfficer",
 		REMOVE_OFFICER: "removeOfficer",

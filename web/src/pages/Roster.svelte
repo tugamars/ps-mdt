@@ -11,6 +11,7 @@
 	import type { RecordTab, TabService } from "../services/tabService.svelte";
 	import OfficerProfile from "../components/OfficerProfile.svelte";
 	import RecordLoading from "../components/RecordLoading.svelte";
+	import OfficerAwards from "../components/OfficerAwards.svelte";
 
 	let { authService, tabService }: { authService?: AuthService; tabService: TabService } = $props();
 
@@ -69,7 +70,7 @@
 
 	// Boss panel state
 	let showBossPanel = $state(false);
-	let bossPanelTab = $state<"rank" | "callsign" | "certs" | "ppr" | "fto" | "ia_history">("rank");
+	let bossPanelTab = $state<"rank" | "callsign" | "certs" | "awards" | "ppr" | "fto" | "ia_history">("rank");
 	let iaHistory = $state<Array<{ id: number; complaint_number: string; category: string; status: string; created_at: string }>>([]);
 	let iaHistoryLoading = $state(false);
 	let pprHistory = $state<Array<{ id: number; ppr_number: string; category: string; title: string; author_name: string; incident_date?: string; created_at: string }>>([]);
@@ -303,7 +304,7 @@
 	}
 
 	async function openOfficerPanel(officer: Officer) {
-		if (!canOpenPanel) return;
+		if (!canOpenPanel || !officer.citizenid) return;
 
 		selectedOfficer = officer;
 		selectedCerts = [...(officer.certifications || [])];
@@ -312,17 +313,15 @@
 		showFireConfirm = false;
 
 		if (canManageOfficers) {
-			// Open boss panel with all tabs
 			bossPanelTab = "rank";
+			showBossPanel = true;
 			await Promise.all([
-				loadOfficerTags(),
+				canManageCerts && loadOfficerTags(),
 				loadJobGrades(officer.department || "police"),
 			]);
-			showBossPanel = true;
 		} else {
-			// Fall back to cert-only modal
-			await loadOfficerTags();
 			showCertModal = true;
+			await loadOfficerTags();
 		}
 	}
 
@@ -787,6 +786,10 @@
 					<span class="material-icons boss-tab-icon">badge</span>
 					Callsign
 				</button>
+				<button class="boss-tab" class:active={bossPanelTab === "awards"} onclick={() => { bossPanelTab = "awards"; showFireConfirm = false; }}>
+					<span class="material-icons boss-tab-icon">emoji_events</span>
+					Awards
+				</button>
 				{#if canManageCerts}
 					<button class="boss-tab" class:active={bossPanelTab === "certs"} onclick={() => { bossPanelTab = "certs"; showFireConfirm = false; }}>
 						<span class="material-icons boss-tab-icon">verified</span>
@@ -869,6 +872,10 @@
 						{/if}
 					</div>
 
+				{:else if bossPanelTab === "awards" && selectedOfficer.citizenid}
+					{#key selectedOfficer.citizenid}
+						<OfficerAwards citizenid={selectedOfficer.citizenid} />
+					{/key}
 				{:else if bossPanelTab === "callsign"}
 					<div class="boss-section">
 						<label class="boss-label">Edit Callsign</label>
@@ -1642,6 +1649,7 @@
 
 	.boss-tabs {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 0;
 		border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 		padding: 0 16px;

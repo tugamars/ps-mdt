@@ -550,3 +550,81 @@ ps.registerCallback('ps-mdt:server:updateOfficerCallsign', function(source, payl
 
     return { success = true, message = 'Callsign updated to ' .. newCallsign }
 end)
+
+local function isRosterOfficer(source, citizenid)
+    if type(citizenid) ~= 'string' or #citizenid == 0 or #citizenid > 50 then return false end
+    local jobType = ps.getJobData(source, 'type') or 'other'
+    for jobName, job in pairs(ps.getJobTable()) do
+        if job.type == jobType then
+            for _, employee in ipairs(ps.getJobEmployees(jobName) or {}) do
+                if employee.citizenid == citizenid then return true end
+            end
+        end
+    end
+    return false
+end
+
+ps.registerCallback('ps-mdt:server:getOfficerAwards', function(source, payload)
+    if not CheckAuth(source) or not CheckPermission(source, 'roster_manage_officers') then
+        return { success = false, message = 'No permission to manage officers' }
+    end
+    if type(payload) ~= 'table' or not isRosterOfficer(source, payload.citizenid) then
+        return { success = false, message = 'Officer is unavailable on your roster' }
+    end
+
+    local awards = MySQL.query.await([[
+        SELECT a.id, a.name, a.icon, a.image_url AS imageUrl, oa.award_id AS assigned_id
+        FROM mdt_awards a
+        LEFT JOIN mdt_officer_awards oa ON oa.award_id = a.id AND oa.citizenid = ?
+        WHERE a.goal_type = 'manual'
+        ORDER BY a.display_order, a.id
+    ]], { payload.citizenid })
+    if not awards then return { success = false, message = 'Failed to load awards' } end
+    for _, award in ipairs(awards) do
+        award.assigned = award.assigned_id ~= nil
+        award.assigned_id = nil
+    end
+    return { success = true, awards = awards }
+end)
+
+ps.registerCallback('ps-mdt:server:setOfficerAward', function(source, payload)
+    if not CheckAuth(source) or not CheckPermission(source, 'roster_manage_officers') then
+        return { success = false, message = 'No permission to manage officers' }
+    end
+    if type(payload) ~= 'table' or type(payload.assigned) ~= 'boolean' then
+        return { success = false, message = 'Invalid award assignment' }
+    end
+
+    local awardId = tonumber(payload.awardId)
+    if not awardId or awardId < 1 or awardId > 4294967295 or awardId % 1 ~= 0 then
+        return { success = false, message = 'Invalid award ID' }
+    end
+    local citizenid = payload.citizenid
+    if not isRosterOfficer(source, citizenid) then
+        return { success = false, message = 'Officer is unavailable on your roster' }
+    end
+
+    local changed
+    if payload.assigned then
+        changed = MySQL.update.await([[
+            INSERT IGNORE INTO mdt_officer_awards (citizenid, award_id)
+            SELECT ?, id FROM mdt_awards WHERE id = ? AND goal_type = 'manual'
+        ]], { citizenid, awardId })
+        if changed == 0 and not MySQL.scalar.await([[
+            SELECT 1 FROM mdt_awards WHERE id = ? AND goal_type = 'manual'
+        ]], { awardId }) then
+            return { success = false, message = 'Manual award is unavailable' }
+        end
+    else
+        changed = MySQL.update.await([[
+            DELETE FROM mdt_officer_awards WHERE citizenid = ? AND award_id = ?
+        ]], { citizenid, awardId })
+    end
+
+    if changed == nil then return { success = false, message = 'Failed to update award' } end
+    if changed > 0 and ps.auditLog then
+        ps.auditLog(source, payload.assigned and 'award_assigned' or 'award_revoked',
+            'officers', citizenid, { awardId = awardId })
+    end
+    return { success = true }
+end)
