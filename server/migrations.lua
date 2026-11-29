@@ -7,6 +7,35 @@ local function columnExists(tableName, columnName)
 end
 
 CreateThread(function()
+    if not columnExists('mdt_awards', 'image_url') then
+        MySQL.query.await('ALTER TABLE `mdt_awards` ADD COLUMN `image_url` varchar(2048) DEFAULT NULL')
+    end
+    MySQL.query.await([[
+        CREATE TABLE IF NOT EXISTS `mdt_officer_awards` (
+          `citizenid` varchar(50) NOT NULL,
+          `award_id` int(10) unsigned NOT NULL,
+          `assigned_at` timestamp NOT NULL DEFAULT current_timestamp(),
+          PRIMARY KEY (`citizenid`, `award_id`),
+          CONSTRAINT `fk_mdt_officer_awards_award` FOREIGN KEY (`award_id`) REFERENCES `mdt_awards` (`id`) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    ]])
+
+    if not columnExists('mdt_awards', 'display_order') then
+        MySQL.query.await('ALTER TABLE `mdt_awards` ADD COLUMN `display_order` int unsigned NOT NULL DEFAULT 1000')
+    end
+    if not columnExists('mdt_awards', 'show_on_profile') then
+        MySQL.query.await('ALTER TABLE `mdt_awards` ADD COLUMN `show_on_profile` tinyint(1) NOT NULL DEFAULT 1')
+    end
+    MySQL.query.await([[
+        CREATE TABLE IF NOT EXISTS `mdt_officer_milestones` (
+          `citizenid` varchar(50) NOT NULL,
+          `award_id` int(10) unsigned NOT NULL,
+          `earned_on` date NOT NULL,
+          PRIMARY KEY (`citizenid`, `award_id`),
+          CONSTRAINT `fk_mdt_officer_milestones_award` FOREIGN KEY (`award_id`) REFERENCES `mdt_awards` (`id`) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    ]])
+
     if not columnExists('mdt_profiles', 'officer_phone') then
         MySQL.query.await('ALTER TABLE `mdt_profiles` ADD COLUMN `officer_phone` varchar(50) NULL AFTER `certifications`')
     end

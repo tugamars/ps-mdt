@@ -846,12 +846,31 @@ CREATE TABLE IF NOT EXISTS `mdt_awards` (
   `description` varchar(255) DEFAULT NULL,
   `icon` varchar(50) NOT NULL DEFAULT 'emoji_events',
   `category` varchar(50) NOT NULL DEFAULT 'general',
+  `image_url` varchar(2048) DEFAULT NULL,
+  `display_order` int unsigned NOT NULL DEFAULT 1000,
+  `show_on_profile` tinyint(1) NOT NULL DEFAULT 1,
   `goal_type` varchar(50) NOT NULL,
   `goal_amount` int(10) unsigned NOT NULL DEFAULT 1,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS `mdt_officer_awards` (
+  `citizenid` varchar(50) NOT NULL,
+  `award_id` int(10) unsigned NOT NULL,
+  `assigned_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`citizenid`, `award_id`),
+  CONSTRAINT `fk_mdt_officer_awards_award` FOREIGN KEY (`award_id`) REFERENCES `mdt_awards` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `mdt_officer_milestones` (
+  `citizenid` varchar(50) NOT NULL,
+  `award_id` int(10) unsigned NOT NULL,
+  `earned_on` date NOT NULL,
+  PRIMARY KEY (`citizenid`, `award_id`),
+  CONSTRAINT `fk_mdt_officer_milestones_award` FOREIGN KEY (`award_id`) REFERENCES `mdt_awards` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT IGNORE INTO `mdt_awards` (`name`, `description`, `icon`, `category`, `goal_type`, `goal_amount`) VALUES
 ('First Report', 'File your first report in the MDT system', 'description', 'reports', 'reports', 1),
