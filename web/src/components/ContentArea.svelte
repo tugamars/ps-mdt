@@ -200,7 +200,9 @@
 		{:else if (activeComponent as any) === "bolos"}
 			<Bolos {tabService} />
 		{:else if activeComponent === "reports"}
-			<Reports {instanceStateService} {tabService} jobType={authService.jobType} />
+			{#key tabService.getActiveInstance()?.id}
+				<Reports {instanceStateService} {tabService} jobType={authService.jobType} />
+			{/key}
 		{:else if activeComponent === "warrants"}
 			<Warrants {tabService} />
 		{:else if activeComponent === "charges"}
@@ -216,7 +218,9 @@
 		{:else if activeComponent === "weapons"}
 			<Weapons />
 		{:else if activeComponent === "cases"}
-			<Cases {tabService} />
+			{#key tabService.getActiveInstance()?.id}
+				<Cases {tabService} />
+			{/key}
 		{:else if String(activeComponent) === "evidence"}
 			<Evidence {tabService} />
 		{:else if activeComponent === "cameras"}
@@ -224,11 +228,17 @@
 		{:else if activeComponent === "bodycams"}
 			<Bodycams />
 		{:else if activeComponent === "ia"}
-			<IA {tabService} {authService} />
+			{#key tabService.getActiveInstance()?.id}
+				<IA {tabService} {authService} />
+			{/key}
 		{:else if activeComponent === "ppr"}
-			<PPR {tabService} {authService} />
+			{#key tabService.getActiveInstance()?.id}
+				<PPR {tabService} {authService} />
+			{/key}
 		{:else if activeComponent === "fto"}
-			<FTO {tabService} {authService} />
+			{#key tabService.getActiveInstance()?.id}
+				<FTO {tabService} {authService} />
+			{/key}
 		{:else if activeComponent === "sop"}
 			<SOP {authService} />
 		{:else if activeComponent === "management"}
