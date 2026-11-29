@@ -352,11 +352,6 @@
 		tabService.openRecord(tab, id);
 	}
 
-	async function openOfficerManagement(officer: Officer) {
-		closeOfficerProfile();
-		await openOfficerPanel(officer);
-	}
-
 	function closeBossPanel() {
 		if (profileAwardsChanged) {
 			awardRevision++;
@@ -602,7 +597,7 @@
 	<RecordLoading message="Loading officer profile…" />
 {:else if profileOfficer}
 	{#key profileOfficer.citizenid}
-		<OfficerProfile officer={profileOfficer} {awardRevision} {currentCitizenId} {authService} onopenrecord={openOfficerRecord} onclose={closeOfficerProfile} onListInNewTab={(event) => tabService.openInNewTab(event, "Roster")} onmanage={canOpenPanel ? () => openOfficerManagement(profileOfficer!) : undefined} />
+		<OfficerProfile officer={profileOfficer} {awardRevision} {currentCitizenId} {authService} onopenrecord={openOfficerRecord} onclose={closeOfficerProfile} onListInNewTab={(event) => tabService.openInNewTab(event, "Roster")} onmanage={canOpenPanel ? () => openOfficerPanel(profileOfficer!) : undefined} />
 	{/key}
 {:else}
 <div class="roster-page">
@@ -718,6 +713,8 @@
 		</div>
 	</div>
 </div>
+
+{/if}
 
 <!-- Certification Modal (for users without boss panel access) -->
 {#if showCertModal && selectedOfficer}
@@ -1984,4 +1981,3 @@
 	.status-failed { background: rgba(239, 68, 68, 0.2); color: rgb(252, 165, 165); }
 	.status-suspended { background: rgba(245, 158, 11, 0.2); color: rgb(253, 224, 71); }
 </style>
-{/if}
