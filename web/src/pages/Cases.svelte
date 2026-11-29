@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RecordLoading from "../components/RecordLoading.svelte";
 	import { onMount } from "svelte";
 	import { isEnvBrowser } from "../utils/misc";
 	import { createCaseService } from "../services/caseService.svelte";
@@ -42,8 +43,9 @@
 	let searchQuery = $state("");
 	let reportLinkId = $state("");
 	let officerSearchQuery = $state("");
-	let showCreatePanel = $state(false);
-	let showCaseView = $state(false);
+	const initialCreate = tabService?.getActiveTextRecordId("Cases") === "new";
+	let showCreatePanel = $state(initialCreate);
+	let showCaseView = $state(initialCreate);
 	let showOfficerSearch = $state(false);
 	let officerRole = $state<CaseOfficerAssignment["role"]>("assisting");
 	let isCreateDisabled = $derived.by(() => !newCase.title.trim());
@@ -89,8 +91,14 @@
 		statusPriority: true,
 	});
 
-	onMount(async () => {
-		const recordId = tabService?.getActiveRecordId("Cases");
+	const recordId = tabService?.getActiveRecordId("Cases");
+	let restoringRecord = $state(recordId !== undefined);
+
+	onMount(() => {
+		void initializePage().finally(() => { restoringRecord = false; });
+	});
+
+	async function initializePage() {
 		loadPinnedCasesFromStorage();
 		if (isEnvBrowser()) {
 			cases = [
@@ -101,11 +109,12 @@
 				{ id: 5, case_number: 'CASE-005', title: 'Drug Trafficking - Route 68', summary: 'Suspected drug operation along Route 68 corridor', status: 'in_progress', priority: 'medium', assigned_department: 'Narcotics', created_by: 'DET003', created_by_name: 'Det. Ramirez', created_at: '2026-03-08T09:00:00Z', updated_at: '2026-03-18T08:00:00Z', primary_officer_name: 'Det. Ramirez', primary_officer_callsign: '210' },
 			];
 			isLoading = false;
+			if (recordId !== undefined) await selectCase(recordId);
 			return;
 		}
 		await Promise.all([loadCases(), loadDepartments()]);
 		if (recordId !== undefined) await selectCase(recordId);
-	});
+	}
 
 	async function loadDepartments() {
 		departments = await caseService.getCaseDepartments();
@@ -164,7 +173,10 @@
 
 	async function selectCase(caseId: number) {
 		isLoading = true;
-		const data = await caseService.getCase(caseId);
+		const previewCase = isEnvBrowser() ? cases.find((item) => item.id === caseId) : undefined;
+		const data: CaseDetailResponse | null = previewCase
+			? { case: previewCase, officers: [], attachments: [], evidence: [] }
+			: await caseService.getCase(caseId);
 		if (!data) {
 			isLoading = false;
 			globalNotifications.error("Failed to load case details");
@@ -326,6 +338,7 @@
 	}
 
 	function openCreatePanel() {
+		tabService?.rememberRecord("Cases", "new");
 		selectedCase = null;
 		showCreatePanel = true;
 		showCaseView = true;
@@ -638,10 +651,12 @@
 </script>
 
 <div class="cases-page">
-	{#if showCaseView}
+	{#if restoringRecord && !showCaseView}
+		<RecordLoading />
+	{:else if showCaseView}
 		<!-- ==================== CASE VIEW (Detail or Create) ==================== -->
 		<div class="topbar">
-			<button class="back-btn" onclick={closeCaseView}>
+			<button class="back-btn" onclick={closeCaseView} oncontextmenu={(event) => tabService?.openInNewTab(event, "Cases")}>
 				<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
 				Back
 			</button>
@@ -789,7 +804,7 @@
 			</select>
 			<button class:active-filter={filters.myCases} class="filter-btn" onclick={() => { filters.myCases = !filters.myCases; loadCases(); }}>My Cases</button>
 			<div style="flex:1;"></div>
-			<button class="action-btn" onclick={openCreatePanel}>
+			<button class="action-btn" onclick={openCreatePanel} oncontextmenu={(event) => tabService?.openInNewTab(event, "Cases", "new")}>
 				<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
 				New Case
 			</button>
@@ -805,7 +820,7 @@
 					<div class="pinned-header"><span>Pinned Cases</span><small>{pinnedCases.length}/4</small></div>
 					<div class="pinned-grid">
 						{#each pinnedCases as item}
-							<button class="pinned-card" onclick={() => selectCase(item.id)}>
+							<button class="pinned-card" {...tabService?.recordLink("Cases", item.id, () => selectCase(item.id)) ?? { onclick: () => selectCase(item.id) }}>
 								<span class="pinned-number">{item.case_number}</span><strong>{item.title}</strong>
 								<span>{item.assigned_department || "No department"} · {formatStatus(item.status)}</span>
 							</button>
@@ -824,7 +839,7 @@
 					<h3>No Cases Found</h3>
 					<p>{searchQuery ? "No cases match your search criteria." : "No cases have been created yet."}</p>
 					{#if !searchQuery}
-						<button class="action-btn" onclick={openCreatePanel}>Create First Case</button>
+						<button class="action-btn" onclick={openCreatePanel} oncontextmenu={(event) => tabService?.openInNewTab(event, "Cases", "new")}>Create First Case</button>
 					{/if}
 				</div>
 			{:else}
@@ -841,7 +856,7 @@
 				</div>
 				<div class="table-body">
 					{#each filteredCaseList.slice().reverse() as item}
-						<button class="table-row" onclick={() => selectCase(item.id)}>
+						<button class="table-row" {...tabService?.recordLink("Cases", item.id, () => selectCase(item.id)) ?? { onclick: () => selectCase(item.id) }}>
 							<span class="col-title row-title">{item.title}</span>
 							<span class="col-case row-case">{item.case_number}</span>
 							<span class="col-status">

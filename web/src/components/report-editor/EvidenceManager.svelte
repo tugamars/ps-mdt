@@ -11,6 +11,7 @@
 		onLinkEvidenceCase: (evidenceId: string, caseId: string) => void;
 		onCreateCaseFromEvidence: (evidenceId: string) => void;
 		onNavigateToCases?: () => void;
+		onOpenCaseInNewTab?: (event: MouseEvent, id: number) => void;
 		onNavigateToEvidence?: () => void;
 	}
 
@@ -24,6 +25,7 @@
 		onLinkEvidenceCase,
 		onCreateCaseFromEvidence,
 		onNavigateToCases,
+		onOpenCaseInNewTab,
 		onNavigateToEvidence,
 	}: Props = $props();
 
@@ -77,7 +79,7 @@
 						{#if (item as any).caseId}
 							{#if onNavigateToCases}
 								<!-- svelte-ignore a11y_click_events_have_key_events -->
-								<span class="case-badge nav-link" role="button" tabindex="-1" onclick={onNavigateToCases}>Case #{(item as any).caseId}</span>
+								<span class="case-badge nav-link" role="button" tabindex="-1" onclick={onNavigateToCases} oncontextmenu={(event) => onOpenCaseInNewTab?.(event, Number(item.caseId))}>Case #{(item as any).caseId}</span>
 							{:else}
 								<span class="case-badge">Case #{(item as any).caseId}</span>
 							{/if}

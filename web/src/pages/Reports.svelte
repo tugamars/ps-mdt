@@ -62,8 +62,9 @@
 	let reportsPerPage = $state(50);
 	let totalReports = $state(0);
 
-	let showEditor = $state(false);
-	let editingReportId: string | null = $state(null);
+	const initialReportId = $pendingReportId ?? tabService?.getActiveTextRecordId("Reports") ?? tabService?.getActiveRecordId("Reports");
+	let showEditor = $state(initialReportId !== undefined);
+	let editingReportId: string | null = $state(initialReportId === undefined || initialReportId === "new" ? null : String(initialReportId));
 	let pendingOpenId = $state<string | null>(null);
 	let debouncedSearchQuery = $state("");
 	let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -71,8 +72,8 @@
 	$effect(() => {
 		pendingOpenId = $pendingReportId;
 		if (pendingOpenId) {
-			editingReportId = pendingOpenId === "new" ? null : String(pendingOpenId);
-			showEditor = true;
+			if (pendingOpenId === "new") createNewReport();
+			else viewReport(pendingOpenId);
 			clearPendingReport();
 		}
 	});
@@ -103,8 +104,6 @@
 	});
 
 	onMount(() => {
-		const recordId = tabService?.getActiveRecordId("Reports");
-		if (recordId !== undefined) viewReport(String(recordId));
 		if (isEnvBrowser()) {
 			const now = Date.now();
 			reports = [
@@ -193,11 +192,13 @@
 	}
 
 	function createNewReport() {
+		tabService?.rememberRecord("Reports", "new");
 		editingReportId = null;
 		showEditor = true;
 	}
 
 	function viewReport(reportId: string) {
+		tabService?.rememberRecord("Reports", reportId);
 		editingReportId = reportId;
 		showEditor = true;
 	}
@@ -315,7 +316,7 @@
 					}}
 					disabled={isLoading || !hasActiveFilters()}
 				>Clear</button>
-		<button class="topbar-btn btn-primary" onclick={createNewReport}>New Report</button>
+		<button class="topbar-btn btn-primary" onclick={createNewReport} oncontextmenu={(event) => tabService?.openInNewTab(event, "Reports", "new")}>New Report</button>
 			</div>
 		</div>
 
@@ -368,7 +369,7 @@
 									: "No reports have been created yet."}
 							</span>
 							{#if !searchQuery}
-								<button class="topbar-btn btn-primary" onclick={createNewReport} style="margin-top: 12px;">
+								<button class="topbar-btn btn-primary" onclick={createNewReport} oncontextmenu={(event) => tabService?.openInNewTab(event, "Reports", "new")} style="margin-top: 12px;">
 									Create First Report
 								</button>
 							{/if}
@@ -376,7 +377,7 @@
 					</div>
 				{:else}
 					{#each filteredReports.slice().reverse() as report}
-						<button class="report-row" onclick={() => viewReport(report.id)}>
+						<button class="report-row" onclick={() => viewReport(report.id)} oncontextmenu={(event) => tabService?.openInNewTab(event, "Reports", report.id)}>
 							<span class="col-title">{report.title}</span>
 							<span class="col-id mono">{report.reportId}</span>
 							<span class="col-author">{report.author}</span>

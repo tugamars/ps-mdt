@@ -4,6 +4,7 @@
 	let {
 		reportId,
 		onClose,
+		onListInNewTab,
 		onSave,
 		onDelete,
 		isSaving = false,
@@ -15,6 +16,7 @@
 	}: {
 		reportId: string | null;
 		onClose: () => void;
+		onListInNewTab?: (event: MouseEvent) => void;
 		onSave: () => void;
 		onDelete?: () => void;
 		isSaving?: boolean;
@@ -114,6 +116,7 @@
 		<button
 			class="action-btn cancel-btn"
 			onclick={onClose}
+			oncontextmenu={onListInNewTab}
 			disabled={isSaving}
 			type="button"
 			aria-label="Cancel report editing"

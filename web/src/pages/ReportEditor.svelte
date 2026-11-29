@@ -926,6 +926,7 @@
 	<ReportEditorHeader
 		{reportId}
 		onClose={cancelHandler}
+		onListInNewTab={(event) => tabService?.openInNewTab(event, "Reports")}
 		onSave={saveReportHandler}
 		onDelete={deleteReportHandler}
 		isSaving={reportService.state.isSaving}
@@ -1055,6 +1056,7 @@
 					onLinkEvidenceCase={linkEvidenceToCase}
 					onCreateCaseFromEvidence={createCaseForEvidence}
 					onNavigateToCases={tabService ? () => navigateTo("Cases") : undefined}
+					onOpenCaseInNewTab={(event, id) => tabService?.openInNewTab(event, "Cases", id)}
 					onNavigateToEvidence={tabService ? () => navigateTo("Evidence") : undefined}
 				/>
 			{/if}
