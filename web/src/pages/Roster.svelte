@@ -616,7 +616,7 @@
 	</div>
 
 	<div class="content-area">
-		<div class="list-panel">
+		<div class="list-panel" class:with-management={canOpenPanel}>
 			<div class="table-header">
 				<button class="col-header sortable" onclick={() => handleSort("status")}>Status{getSortIndicator("status")}</button>
 				<button class="col-header sortable" onclick={() => handleSort("callsign")}>Call Sign{getSortIndicator("callsign")}</button>
@@ -625,6 +625,7 @@
 				<button class="col-header sortable" onclick={() => handleSort("rank")}>Rank{getSortIndicator("rank")}</button>
 				<span class="col-header">Dept</span>
 				<span class="col-header">Certifications</span>
+				{#if canOpenPanel}<span class="col-header">Actions</span>{/if}
 			</div>
 
 			<div class="table-body">
@@ -674,6 +675,16 @@
 									<span class="cell-muted">-</span>
 								{/if}
 							</span>
+							{#if canOpenPanel}
+								<span>
+									{#if officer.citizenid}
+										<button class="row-manage" onclick={(event) => {
+											event.stopPropagation();
+											openOfficerPanel(officer);
+										}}>Manage</button>
+									{/if}
+								</span>
+							{/if}
 						</div>
 					{/each}
 				{/if}
@@ -1162,7 +1173,7 @@
 
 	.table-header {
 		display: grid;
-		grid-template-columns: 80px 70px 1.2fr 70px 1fr 0.8fr 1.5fr;
+		grid-template-columns: 80px 70px 1.2fr 70px 1fr 0.8fr 1.5fr var(--roster-actions, [end]);
 		gap: 8px;
 		padding: 8px 16px;
 		border-bottom: 1px solid rgba(255, 255, 255, 0.06);
@@ -1196,7 +1207,7 @@
 
 	.table-row {
 		display: grid;
-		grid-template-columns: 80px 70px 1.2fr 70px 1fr 0.8fr 1.5fr;
+		grid-template-columns: 80px 70px 1.2fr 70px 1fr 0.8fr 1.5fr var(--roster-actions, [end]);
 		gap: 8px;
 		padding: 7px 16px;
 		border-bottom: 1px solid rgba(255, 255, 255, 0.03);
@@ -1220,6 +1231,20 @@
 	.table-row:last-child {
 		border-bottom: none;
 	}
+
+	.with-management { --roster-actions: 55px; }
+
+	.row-manage {
+		border: 1px solid rgba(255, 255, 255, 0.12);
+		border-radius: 3px;
+		background: transparent;
+		color: inherit;
+		padding: 3px 5px;
+		font-size: 10px;
+		cursor: pointer;
+	}
+
+	.row-manage:hover { background: rgba(255, 255, 255, 0.08); }
 
 	.cell-callsign {
 		font-family: monospace;
