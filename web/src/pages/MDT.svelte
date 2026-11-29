@@ -93,7 +93,7 @@
                 {#if !authService.isCivilian}
                     <div class="mdt-navigation">
                         {#if authService.isAuthorized}
-                            <NavigationPills {tabService} jobType={authService.jobType} {authService}/>
+                            <NavigationPills {tabService} {authService}/>
                         {/if}
                     </div>
                 {/if}

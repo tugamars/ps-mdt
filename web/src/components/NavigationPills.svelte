@@ -1,35 +1,30 @@
 <script lang="ts">
-	import { MDT_TABS, NAV_GROUPS, DOJ_NAV_GROUPS, getTabsForJob, type MDTTab, type NavGroup } from "../constants";
+	import { MDT_TABS, NAV_GROUPS, DOJ_NAV_GROUPS, TAB_TO_COMPONENT_MAP, getTabsForJob, type MDTTab, type NavGroup } from "../constants";
 	import type { createTabService } from "../services/tabService.svelte";
-	import type { JobType } from "../interfaces/IUser";
 	import type { AuthService } from "../services/authService.svelte";
-	import { moduleService, type ModuleTab } from "../services/moduleService.svelte";
+	import { moduleService } from "../services/moduleService.svelte";
+	import { canAccessPage } from "../utils/pageAccess";
 
 	interface Props {
 		tabService: ReturnType<typeof createTabService>;
-		jobType?: JobType;
-		authService?: AuthService;
+		authService: AuthService;
 	}
 
-	let { tabService, jobType = 'leo', authService }: Props = $props();
+	let { tabService, authService }: Props = $props();
+	let jobType = $derived(authService.jobType);
 
 	function isTabHidden(tabName: string): boolean {
-		if (!authService) return false;
 		const key = `tab_hidden_${tabName.toLowerCase()}`;
 		return authService.hasRawPermission(key);
 	}
 
-	function canAccessModuleTab(tab: ModuleTab): boolean {
-		if (tab.jobs?.length && !tab.jobs.includes(jobType)) return false;
-		if (!tab.permissions?.length) return true;
-		return Boolean(authService?.hasAnyPermission(...tab.permissions));
-	}
-
 	let visibleModuleTabs = $derived(
-		moduleService.moduleTabs.filter(tab => canAccessModuleTab(tab) && !isTabHidden(tab.name)),
+		moduleService.moduleTabs.filter(tab => !isTabHidden(tab.name) && canAccessPage(authService, "module_page", tab)),
 	);
 	let visibleTabs = $derived([
-		...getTabsForJob(jobType).filter(t => !isTabHidden(t.name)),
+		...(jobType === "civilian" ? [] : getTabsForJob(jobType)).filter(tab =>
+			!isTabHidden(tab.name) && canAccessPage(authService, TAB_TO_COMPONENT_MAP[tab.name])
+		),
 		...visibleModuleTabs,
 	]);
 	let visibleTabNames = $derived(new Set(visibleTabs.map(t => t.name)));

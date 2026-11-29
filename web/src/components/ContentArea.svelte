@@ -2,6 +2,7 @@
 	import { onMount } from "svelte";
 	import { PLACEHOLDER_COMPONENTS, type ComponentId } from "../constants";
 	import type { AuthService } from "../services/authService.svelte";
+	import { canAccessPage } from "../utils/pageAccess";
 	import { fetchNui } from "../utils/fetchNui";
 	import { NUI_EVENTS } from "../constants/nuiEvents";
 	import LoginOverlay from "./LoginOverlay.svelte";
@@ -99,47 +100,6 @@
 		return PLACEHOLDER_COMPONENTS.includes(componentId);
 	}
 
-	/**
-	 * Maps page IDs to the permissions required to view them.
-	 * If any one of the listed permissions is present, access is granted.
-	 * Pages not listed here (dashboard, settings, roster, map) are always accessible.
-	 */
-	const PAGE_PERMISSIONS: Record<string, string[]> = {
-		citizens: ["citizens_search"],
-		bolos: ["bolos_view", "bolos_create"],
-		vehicles: ["vehicles_search"],
-		weapons: ["weapons_search"],
-		cases: ["cases_view", "cases_create"],
-		evidence: ["evidence_view", "evidence_create"],
-		reports: ["reports_view", "reports_create"],
-		warrants: ["warrants_view", "warrants_issue"],
-		warrant_review: ["warrants_review", "warrants_approve"],
-		charges: ["charges_view", "charges_edit", "charges_manage"],
-		cameras: ["cameras_view"],
-		bodycams: ["bodycams_view"],
-		ia: ["ia_view"],
-		sop: ["sop_view", "sop_manage"],
-		management: ["management_settings", "management_bulletins", "management_activity", "management_permissions", "management_tracking"],
-		settings: ["management_settings"],
-	};
-
-	const DOJ_SHARED_PAGES = ["reports", "citizens", "cases", "evidence", "charges"];
-
-	function canAccessPage(pageId: string): boolean {
-		if (pageId === "module_page") {
-			const moduleTab = moduleService.getTabByName(tabService.getActiveInstanceTab());
-			if (!moduleTab) return false;
-			const jobType = authService.jobType;
-			if (moduleTab.jobs?.length && (jobType === "civilian" || !moduleTab.jobs.includes(jobType))) return false;
-			if (!moduleTab.permissions?.length) return true;
-			return authService.hasAnyPermission(...moduleTab.permissions);
-		}
-		if (authService.jobType === "doj" && DOJ_SHARED_PAGES.includes(pageId)) return true;
-		const requiredPerms = PAGE_PERMISSIONS[pageId];
-		if (!requiredPerms) return true;
-		return authService.hasAnyPermission(...requiredPerms);
-	}
-
 	function getPageLabel(pageId: string): string {
 		const labels: Record<string, string> = {
 			citizens: "Citizens",
@@ -173,7 +133,7 @@
 				missionStatement={sopMissionStatement}
 			/>
 		{:else}
-		{#if !canAccessPage(activeComponent)}
+		{#if !canAccessPage(authService, activeComponent, moduleService.getTabByName(tabService.getActiveInstanceTab()))}
 			<div class="denied-overlay">
 				<div class="denied-card">
 					<span class="material-icons denied-icon">lock</span>

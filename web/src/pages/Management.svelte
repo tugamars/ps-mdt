@@ -12,38 +12,12 @@
 	import ManagementSOP from "../components/management/ManagementSOP.svelte";
 	import ManagementVisibility from "../components/management/ManagementVisibility.svelte";
 	import ManagementFTO from "../components/management/ManagementFTO.svelte";
+	import { getManagementTabs, type ManagementView as View } from "../constants/managementTabs";
 	import type { AuthService } from "../services/authService.svelte";
 
 	let { authService }: { authService?: AuthService } = $props();
 
-	type View = "activity" | "bulletins" | "permissions" | "tracking" | "tags" | "jailfines" | "templates" | "awards" | "licenses" | "colors" | "sop" | "visibility" | "fto";
-
-	const EMS_HIDDEN_TABS: View[] = ["jailfines", "tracking", "awards"];
-	const DOJ_HIDDEN_TABS: View[] = ["bulletins", "jailfines", "tracking", "licenses", "awards", "colors", "sop", "visibility", "fto", "tags", "templates"];
-
-	const allTabs: { key: View; label: string; permission?: string }[] = [
-		{ key: "bulletins", label: "Bulletins", permission: "management_bulletins" },
-		{ key: "activity", label: "Activity", permission: "management_activity" },
-		{ key: "permissions", label: "Permissions", permission: "management_permissions" },
-		{ key: "tags", label: "Tags", permission: "management_tags" },
-		{ key: "jailfines", label: "Jail / Fines", permission: "management_settings" },
-		{ key: "tracking", label: "Tracking", permission: "management_tracking" },
-		{ key: "templates", label: "Templates", permission: "management_settings" },
-		{ key: "licenses", label: "Licenses", permission: "management_settings" },
-		{ key: "awards", label: "Awards", permission: "management_settings" },
-		{ key: "colors", label: "Colors", permission: "management_settings" },
-		{ key: "sop", label: "SOP", permission: "sop_manage" },
-		{ key: "fto", label: "FTO", permission: "fto_manage" },
-		{ key: "visibility", label: "Visibility", permission: "management_permissions" },
-	];
-
-	let tabs = $derived(
-		authService?.jobType === 'ems'
-			? allTabs.filter(t => !EMS_HIDDEN_TABS.includes(t.key))
-			: authService?.jobType === 'doj'
-				? allTabs.filter(t => !DOJ_HIDDEN_TABS.includes(t.key))
-				: allTabs
-	);
+	let tabs = $derived(getManagementTabs(authService?.jobType));
 
 	function canSeeTab(tab: { permission?: string }): boolean {
 		if (!tab.permission || !authService) return true;
