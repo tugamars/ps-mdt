@@ -22,7 +22,6 @@ const PAGE_PERMISSIONS: Record<string, string[]> = {
 	bodycams: ["bodycams_view"],
 	ia: ["ia_view"],
 	sop: ["sop_view", "sop_manage"],
-	settings: ["management_settings"],
 };
 
 const DOJ_SHARED_PAGES = ["reports", "citizens", "cases", "evidence", "charges"];
