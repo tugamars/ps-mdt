@@ -24,8 +24,8 @@ export type ModuleOptionSource =
 
 export interface ModuleApiContext {
 	moduleTabs?: ModuleTab[];
-	openReport?: (id: number) => void;
-	openWarrant?: (warrant: Record<string, unknown>) => void;
+	openReport?: (id: number, newTab?: boolean) => void;
+	openWarrant?: (warrant: Record<string, unknown>, newTab?: boolean) => void;
 }
 
 export interface ModuleSearchOptions {
@@ -96,8 +96,8 @@ export interface ModuleApiUi extends ModuleUiApi {
 }
 
 export interface ModuleApi {
-	openReport(id: number): void;
-	openWarrant(warrant: Record<string, unknown>): void;
+	openReport(id: number, newTab?: boolean): void;
+	openWarrant(warrant: Record<string, unknown>, newTab?: boolean): void;
 	hasPermission(permission: string): boolean;
 	fetchNui<T = unknown>(callback: string, data?: unknown): Promise<T>;
 	notify(text: string, type?: "success" | "error" | "info"): void;
@@ -218,8 +218,8 @@ export function createModuleApi(
 	});
 
 	const api: ModuleApi = {
-		openReport(id) { context.openReport?.(id); },
-		openWarrant(warrant) { context.openWarrant?.(warrant); },
+		openReport(id, newTab) { context.openReport?.(id, newTab); },
+		openWarrant(warrant, newTab) { context.openWarrant?.(warrant, newTab); },
 		hasPermission(permission: string) {
 			return authService.hasPermission(permission);
 		},

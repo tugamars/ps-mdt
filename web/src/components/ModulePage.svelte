@@ -7,12 +7,6 @@
     import { openReportInEditor } from "../stores/reportsStore";
     import { pendingWarrantRequest } from "../stores/navigationStore";
 
-    function navigate(name: string) {
-        tabService.setActiveTab(name);
-        const active = tabService.getActiveInstance();
-        if (active) tabService.setInstanceTab(active.id, name);
-    }
-
     interface Props {
         tabService: ReturnType<typeof createTabService>;
         authService: AuthService;
@@ -27,8 +21,19 @@
         module
             ? createModuleApi(module.moduleId, authService, {
                 moduleTabs: moduleService.moduleTabs,
-                openReport: (id) => { openReportInEditor(String(id)); navigate('Reports'); },
-                openWarrant: (warrant) => { pendingWarrantRequest.set(warrant); navigate('Warrants'); },
+                openReport: (id, newTab) => {
+                    if (newTab) {
+                        tabService.openRoute('Reports', id);
+                    } else {
+                        openReportInEditor(String(id));
+                        tabService.navigate('Reports');
+                    }
+                },
+                openWarrant: (warrant, newTab) => {
+                    if (newTab && !tabService.openRoute('Warrants')) return;
+                    pendingWarrantRequest.set(warrant);
+                    if (!newTab) tabService.navigate('Warrants');
+                },
             })
             : null,
     );
