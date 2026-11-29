@@ -1,5 +1,7 @@
 import type { ComponentId, MDTTab } from "../constants";
 import { TAB_TO_COMPONENT_MAP } from "../constants";
+import { SECURITY_CONFIG } from "../config/security";
+import { globalNotifications } from "./notificationService.svelte";
 import { moduleService } from "./moduleService.svelte";
 import type { TabInstance } from "../interfaces/IMDT";
 import {
@@ -9,6 +11,8 @@ import {
 	validateInstanceCreation,
 	validateTab,
 } from "../utils/tabValidation";
+
+export type RecordTab = "Reports" | "Cases" | "PPR" | "FTO" | "IA";
 
 export function createTabService() {
 	let activeTab = $state<MDTTab>("Dashboard");
@@ -127,6 +131,36 @@ export function createTabService() {
 		getActiveInstanceTab(): MDTTab {
 			const activeInstance = this.getActiveInstance();
 			return activeInstance?.currentTab || activeTab;
+		},
+
+		openRecord(tab: RecordTab, recordId: number): void {
+			if (!Number.isSafeInteger(recordId) || recordId <= 0) return;
+			if (instances.length >= SECURITY_CONFIG.MAX_INSTANCES) {
+				globalNotifications.error(`Maximum ${SECURITY_CONFIG.MAX_INSTANCES} tabs allowed`);
+				return;
+			}
+
+			const timestamp = Date.now();
+			let instanceId = `instance-${timestamp}` as ComponentId;
+			for (let suffix = 1; this.hasInstance(instanceId); suffix++) {
+				instanceId = `instance-${timestamp}-${suffix}` as ComponentId;
+			}
+			this.addInstance(instanceId, tab, { record: { tab, id: recordId } });
+			this.setInstanceTab(instanceId, tab);
+		},
+
+		getActiveRecordId(tab: RecordTab): number | undefined {
+			const instance = this.getActiveInstance();
+			if (instance?.currentTab !== tab) return;
+			const record = instance.data?.record;
+			if (record?.tab !== tab) return;
+			const id = record.id;
+			return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? id : undefined;
+		},
+
+		clearActiveRecord(tab: RecordTab): void {
+			const instance = this.getActiveInstance();
+			if (instance?.currentTab === tab && instance.data?.record?.tab === tab) delete instance.data.record;
 		},
 
 		addInstance(id: ComponentId, instanceName: string, data?: any): void {

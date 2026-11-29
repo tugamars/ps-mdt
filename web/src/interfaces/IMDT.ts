@@ -1,4 +1,4 @@
-import type { ComponentId } from "../constants";
+import type { ComponentId, MDTTab } from "../constants";
 import type {
 	ReportPageData,
 	CitizensPageData,
@@ -11,6 +11,8 @@ import type {
 } from "../schemas/persistenceSchema";
 
 export interface InstancePersistenceData {
+	record?: { tab: MDTTab; id: number };
+	rosterOfficerId?: string;
 	"report-page"?: ReportPageData;
 	"citizens-page"?: CitizensPageData;
 	"charges-page"?: ChargesPageData;

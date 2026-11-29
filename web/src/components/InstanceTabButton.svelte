@@ -16,6 +16,12 @@
 	let tabIcon = $derived(
 		MDT_TABS.find((t) => t.name === instance.currentTab)?.icon || "tab",
 	);
+	let tabLabel = $derived.by(() => {
+		const record = instance.data?.record;
+		return record && record.tab === instance.currentTab
+			? `${instance.currentTab} #${record.id}`
+			: instance.currentTab;
+	});
 
 	function handleInstanceClick(): void {
 		onInstanceClick(instance.id);
@@ -42,16 +48,16 @@
 		class="instance-tab"
 		class:active={instance.isActive}
 		onclick={handleInstanceClick}
-		aria-label="Switch to {instance.currentTab}"
+		aria-label="Switch to {tabLabel}"
 	>
 		<span class="tab-icon material-icons">{tabIcon}</span>
-		<span class="tab-name">{instance.currentTab}</span>
+		<span class="tab-name">{tabLabel}</span>
 		{#if showCloseButton}
 			<span
 				class="close-btn"
 				onclick={handleCloseClick}
 				onkeydown={handleCloseKeydown}
-				aria-label="Close {instance.currentTab}"
+				aria-label="Close {tabLabel}"
 				role="button"
 				tabindex="0"
 			>

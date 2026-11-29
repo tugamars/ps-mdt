@@ -6,8 +6,9 @@
 		createTabService,
 	} from "../services/tabService.svelte.ts";
 	import { globalNotifications } from "../services/notificationService.svelte";
+	import { SECURITY_CONFIG } from "../config/security";
 
-	const MAX_TABS = 10;
+	const MAX_TABS = SECURITY_CONFIG.MAX_INSTANCES;
 
 	interface Props {
 		tabService: ReturnType<typeof createTabService>;
