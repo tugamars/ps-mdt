@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RecordLoading from "../components/RecordLoading.svelte";
 	import { onMount, untrack } from "svelte";
 	import { isEnvBrowser } from "../utils/misc";
 	import { fetchNui } from "../utils/fetchNui";
@@ -81,8 +82,14 @@
 
 	const statusOptions = ["all", "open", "under_review", "investigated", "sustained", "exonerated", "unfounded", "closed"];
 
-	onMount(async () => {
-		const recordId = tabService?.getActiveRecordId("IA");
+	const recordId = tabService?.getActiveRecordId("IA");
+	let restoringRecord = $state(recordId !== undefined);
+
+	onMount(() => {
+		void initializePage().finally(() => { restoringRecord = false; });
+	});
+
+	async function initializePage() {
 		if (isEnvBrowser()) {
 			complaints = [
 				{ id: 1, complaint_number: 'IA-2026-00001', complainant_name: 'John Smith', officer_name: 'Ofc. Williams', officer_badge: '1234', category: 'excessive_force', description: 'Officer used excessive force during a traffic stop.', status: 'open', assigned_to_name: null as any, created_at: '2026-03-20T10:00:00Z' },
@@ -98,7 +105,7 @@
 		await loadComplaints();
 		if (recordId !== undefined) await selectComplaint(recordId);
 		mounted = true;
-	});
+	}
 
 	async function loadDepartments() {
 		try {
@@ -460,10 +467,12 @@
 </script>
 
 <div class="ia-page">
-	{#if selectedComplaint}
+	{#if restoringRecord && !selectedComplaint}
+		<RecordLoading />
+	{:else if selectedComplaint}
 		<!-- ==================== DETAIL VIEW ==================== -->
 		<div class="topbar">
-			<button class="back-btn" disabled={savingInfo} onclick={goBack}>
+			<button class="back-btn" disabled={savingInfo} onclick={goBack} oncontextmenu={(event) => tabService?.openInNewTab(event, "IA")}>
 				<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
 				Back to Complaints
 			</button>
@@ -733,7 +742,7 @@
 				</div>
 				<div class="table-body">
 					{#each paginatedComplaints as item}
-						<button class="table-row" onclick={() => selectComplaint(item.id)}>
+						<button class="table-row" {...tabService?.recordLink("IA", item.id, () => selectComplaint(item.id)) ?? { onclick: () => selectComplaint(item.id) }}>
 							<span class="row-case">{item.complaint_number}</span>
 							<span>
 								<span class="pill {getStatusPillClass(item.status)}">{formatLabel(item.status)}</span>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RecordLoading from "../components/RecordLoading.svelte";
 	import { onMount } from "svelte";
 	import { isEnvBrowser } from "../utils/misc";
 	import { fetchNui } from "../utils/fetchNui";
@@ -68,7 +69,7 @@
 	let statusFilter = $state<string>("active");
 	let page = $state(1);
 	let perPage = $state(20);
-	let showCreateForm = $state(false);
+	let showCreateForm = $state(tabService?.getActiveTextRecordId("FTO") === "new");
 	let showDorForm = $state(false);
 
 	// Phases & competencies (for create / DOR)
@@ -102,8 +103,14 @@
 
 	const statusOptions = ["active", "completed", "failed", "suspended", "all"];
 
-	onMount(async () => {
-		const recordId = tabService?.getActiveRecordId("FTO");
+	const recordId = tabService?.getActiveRecordId("FTO");
+	let restoringRecord = $state(recordId !== undefined);
+
+	onMount(() => {
+		void initializePage().finally(() => { restoringRecord = false; });
+	});
+
+	async function initializePage() {
 		await loadPhases();
 		await loadCompetencies();
 		if (isEnvBrowser()) {
@@ -119,7 +126,7 @@
 		await loadAssignments();
 		if (recordId !== undefined) await selectAssignment(recordId);
 		mounted = true;
-	});
+	}
 
 	async function loadPhases() {
 		try {
@@ -215,6 +222,7 @@
 			}
 			globalNotifications.success("FTO assignment created");
 			resetCreateForm();
+			tabService?.clearActiveRecord("FTO");
 			showCreateForm = false;
 			if (!isEnvBrowser()) loadAssignments();
 		} catch {
@@ -388,10 +396,12 @@
 </script>
 
 <div class="fto-page">
-	{#if selectedDetail}
+	{#if restoringRecord && !selectedDetail}
+		<RecordLoading />
+	{:else if selectedDetail}
 		<!-- ==================== DETAIL VIEW ==================== -->
 		<div class="topbar">
-			<button class="back-btn" onclick={goBack}>
+			<button class="back-btn" onclick={goBack} oncontextmenu={(event) => tabService?.openInNewTab(event, "FTO")}>
 				<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
 				Back to FTO List
 			</button>
@@ -568,7 +578,7 @@
 	{:else if showCreateForm}
 		<!-- ==================== CREATE FORM ==================== -->
 		<div class="topbar">
-			<button class="back-btn" onclick={() => { showCreateForm = false; resetCreateForm(); }}>
+			<button class="back-btn" onclick={() => { tabService?.clearActiveRecord("FTO"); showCreateForm = false; resetCreateForm(); }} oncontextmenu={(event) => tabService?.openInNewTab(event, "FTO")}>
 				<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
 				Back to FTO List
 			</button>
@@ -621,7 +631,7 @@
 			</div>
 
 			<div class="form-actions">
-				<button class="action-btn" onclick={() => { showCreateForm = false; resetCreateForm(); }}>Cancel</button>
+				<button class="action-btn" onclick={() => { tabService?.clearActiveRecord("FTO"); showCreateForm = false; resetCreateForm(); }} oncontextmenu={(event) => tabService?.openInNewTab(event, "FTO")}>Cancel</button>
 				<button class="primary-btn" onclick={handleCreate} disabled={isSubmitting || !newTraineeCitizenId || !newTrainerCitizenId}>
 					{isSubmitting ? 'Submitting...' : 'Create Assignment'}
 				</button>
@@ -650,7 +660,7 @@
 			</div>
 			<div style="flex:1;"></div>
 			{#if canManage}
-				<button class="primary-btn" onclick={() => { showCreateForm = true; }}>
+				<button class="primary-btn" onclick={() => { tabService?.rememberRecord("FTO", "new"); showCreateForm = true; }} oncontextmenu={(event) => tabService?.openInNewTab(event, "FTO", "new")}>
 					<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
 					New Assignment
 				</button>
@@ -686,7 +696,7 @@
 				</div>
 				<div class="table-body">
 					{#each paginatedAssignments as item}
-						<button class="table-row" onclick={() => selectAssignment(item.id)}>
+						<button class="table-row" {...tabService?.recordLink("FTO", item.id, () => selectAssignment(item.id)) ?? { onclick: () => selectAssignment(item.id) }}>
 							<span class="row-case">{item.fto_number}</span>
 							<span>{item.trainee_name}</span>
 							<span>{item.trainer_name}</span>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RecordLoading from "../components/RecordLoading.svelte";
 	import { onMount } from "svelte";
 	import { isEnvBrowser } from "../utils/misc";
 	import { fetchNui } from "../utils/fetchNui";
@@ -51,7 +52,7 @@
 	let perPage = $state(20);
 	let noteContent = $state("");
 	let noteSubmitting = $state(false);
-	let showCreateForm = $state(false);
+	let showCreateForm = $state(tabService?.getActiveTextRecordId("PPR") === "new");
 
 	// Create form state
 	let newTitle = $state("");
@@ -83,8 +84,14 @@
 
 	const categoryOptions = ["all", "positive", "coaching", "disciplinary"];
 
-	onMount(async () => {
-		const recordId = tabService?.getActiveRecordId("PPR");
+	const recordId = tabService?.getActiveRecordId("PPR");
+	let restoringRecord = $state(recordId !== undefined);
+
+	onMount(() => {
+		void initializePage().finally(() => { restoringRecord = false; });
+	});
+
+	async function initializePage() {
 		if (isEnvBrowser()) {
 			entries = [
 				{ id: 1, ppr_number: 'PPR-2026-00001', officer_name: 'Ofc. Williams', officer_citizenid: 'ABC123', author_name: 'Sgt. Johnson', category: 'positive', title: 'Outstanding response to bank robbery', incident_date: '2026-03-20', created_at: '2026-03-20T10:00:00Z' },
@@ -99,7 +106,7 @@
 		await loadEntries();
 		if (recordId !== undefined) await selectEntry(recordId);
 		mounted = true;
-	});
+	}
 
 	async function loadEntries() {
 		loading = true;
@@ -187,6 +194,7 @@
 			}
 			globalNotifications.success("PPR entry created");
 			resetCreateForm();
+			tabService?.clearActiveRecord("PPR");
 			showCreateForm = false;
 			if (!isEnvBrowser()) loadEntries();
 		} catch {
@@ -352,10 +360,12 @@
 </script>
 
 <div class="ppr-page">
-	{#if selectedEntry}
+	{#if restoringRecord && !selectedEntry}
+		<RecordLoading />
+	{:else if selectedEntry}
 		<!-- ==================== DETAIL VIEW ==================== -->
 		<div class="topbar">
-			<button class="back-btn" onclick={goBack}>
+			<button class="back-btn" onclick={goBack} oncontextmenu={(event) => tabService?.openInNewTab(event, "PPR")}>
 				<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
 				Back to PPR List
 			</button>
@@ -519,7 +529,7 @@
 	{:else if showCreateForm}
 		<!-- ==================== CREATE FORM ==================== -->
 		<div class="topbar">
-			<button class="back-btn" onclick={() => { showCreateForm = false; resetCreateForm(); }}>
+			<button class="back-btn" onclick={() => { tabService?.clearActiveRecord("PPR"); showCreateForm = false; resetCreateForm(); }} oncontextmenu={(event) => tabService?.openInNewTab(event, "PPR")}>
 				<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
 				Back to PPR List
 			</button>
@@ -581,7 +591,7 @@
 			</div>
 
 			<div class="form-actions">
-				<button class="action-btn" onclick={() => { showCreateForm = false; resetCreateForm(); }}>Cancel</button>
+				<button class="action-btn" onclick={() => { tabService?.clearActiveRecord("PPR"); showCreateForm = false; resetCreateForm(); }} oncontextmenu={(event) => tabService?.openInNewTab(event, "PPR")}>Cancel</button>
 				<button class="primary-btn" onclick={handleCreatePPR} disabled={isSubmitting || !newTitle.trim() || !newOfficerCitizenId}>
 					{isSubmitting ? 'Submitting...' : 'Submit'}
 				</button>
@@ -610,7 +620,7 @@
 			</div>
 			<div style="flex:1;"></div>
 			{#if canManage}
-				<button class="primary-btn" onclick={() => { showCreateForm = true; }}>
+				<button class="primary-btn" onclick={() => { tabService?.rememberRecord("PPR", "new"); showCreateForm = true; }} oncontextmenu={(event) => tabService?.openInNewTab(event, "PPR", "new")}>
 					<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
 					New PPR
 				</button>
@@ -644,7 +654,7 @@
 				</div>
 				<div class="table-body">
 					{#each paginatedEntries as item}
-						<button class="table-row" onclick={() => selectEntry(item.id)}>
+						<button class="table-row" {...tabService?.recordLink("PPR", item.id, () => selectEntry(item.id)) ?? { onclick: () => selectEntry(item.id) }}>
 							<span class="row-case">{item.ppr_number}</span>
 							<span>{item.officer_name}</span>
 							<span>

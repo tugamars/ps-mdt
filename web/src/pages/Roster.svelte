@@ -10,6 +10,7 @@
 	import type { AuthService } from "../services/authService.svelte";
 	import type { RecordTab, TabService } from "../services/tabService.svelte";
 	import OfficerProfile from "../components/OfficerProfile.svelte";
+	import RecordLoading from "../components/RecordLoading.svelte";
 
 	let { authService, tabService }: { authService?: AuthService; tabService: TabService } = $props();
 
@@ -49,7 +50,12 @@
 
 	let officers = $state<Officer[]>([]);
 	let activeUnits = $state<ActiveUnit[]>([]);
-	let isLoading = $state(false);
+	function getProfileCitizenId() {
+		return tabService.getActiveTextRecordId("Roster") ?? tabService.getActiveInstance()?.data?.rosterOfficerId;
+	}
+
+	let profileCitizenId = $derived(getProfileCitizenId());
+	let isLoading = $state(Boolean(getProfileCitizenId()));
 	let searchQuery = $state("");
 	let sortColumn = $state<string>("");
 	let sortDirection = $state<"asc" | "desc">("asc");
@@ -76,8 +82,7 @@
 	let isSavingBoss = $state(false);
 	let showFireConfirm = $state(false);
 	let profileOfficer = $derived.by(() => {
-		const citizenId = tabService.getActiveInstance()?.data?.rosterOfficerId;
-		return citizenId ? officers.find(officer => officer.citizenid === citizenId) : undefined;
+		return profileCitizenId ? officers.find(officer => officer.citizenid === profileCitizenId) : undefined;
 	});
 	let currentCitizenId = $derived(authService?.playerData?.citizenid || "");
 
@@ -132,6 +137,7 @@
 
 	onMount(() => {
 		if (isEnvBrowser()) {
+			isLoading = false;
 			officers = [
 				{
 					id: "1",
@@ -328,6 +334,7 @@
 	}
 
 	function closeOfficerProfile() {
+		tabService.clearActiveRecord("Roster");
 		const instance = tabService.getActiveInstance();
 		if (instance?.data) delete instance.data.rosterOfficerId;
 	}
@@ -584,9 +591,11 @@
 	}
 </script>
 
-{#if profileOfficer}
+{#if isLoading && profileCitizenId && !profileOfficer}
+	<RecordLoading message="Loading officer profile…" />
+{:else if profileOfficer}
 	{#key profileOfficer.citizenid}
-		<OfficerProfile officer={profileOfficer} {currentCitizenId} {authService} onopenrecord={openOfficerRecord} onclose={closeOfficerProfile} onmanage={canOpenPanel ? () => openOfficerManagement(profileOfficer!) : undefined} />
+		<OfficerProfile officer={profileOfficer} {currentCitizenId} {authService} onopenrecord={openOfficerRecord} onclose={closeOfficerProfile} onListInNewTab={(event) => tabService.openInNewTab(event, "Roster")} onmanage={canOpenPanel ? () => openOfficerManagement(profileOfficer!) : undefined} />
 	{/key}
 {:else}
 <div class="roster-page">
@@ -637,7 +646,7 @@
 						<div
 							class="table-row"
 							class:clickable={true}
-							onclick={() => openOfficerProfile(officer)}
+							onclick={() => openOfficerProfile(officer)} oncontextmenu={(event) => tabService.openInNewTab(event, "Roster", officer.citizenid)}
 						>
 							<span class="cell-status">
 								<span class="status-pill" class:on-duty={officer.status === "On Duty"} class:off-duty={officer.status === "Off Duty"}>
