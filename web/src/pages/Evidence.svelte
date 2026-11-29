@@ -468,7 +468,7 @@
 						<span class="col-case">
 							{#if item.case_id}
 								<!-- svelte-ignore a11y_click_events_have_key_events -->
-								<span class="nav-link" role="button" tabindex="-1" onclick={(e) => { e.stopPropagation(); navigateTo("Cases"); }}>#{item.case_id}</span>
+								<span class="nav-link" role="button" tabindex="-1" onclick={(e) => { e.stopPropagation(); navigateTo("Cases"); }} oncontextmenu={(event) => tabService?.openInNewTab(event, "Cases", Number(item.case_id))}>#{item.case_id}</span>
 							{:else}
 								---
 							{/if}
@@ -476,7 +476,7 @@
 						<span class="col-report">
 							{#if item.report_id}
 								<!-- svelte-ignore a11y_click_events_have_key_events -->
-								<span class="nav-link" role="button" tabindex="-1" onclick={(e) => { e.stopPropagation(); navigateTo("Reports"); }}>#{item.report_id}</span>
+								<span class="nav-link" role="button" tabindex="-1" onclick={(e) => { e.stopPropagation(); navigateTo("Reports"); }} oncontextmenu={(event) => tabService?.openInNewTab(event, "Reports", String(item.report_id))}>#{item.report_id}</span>
 							{:else}
 								---
 							{/if}

@@ -39,6 +39,7 @@
 	});
 
 	onMount(async () => {
+		const recordId = tabService.getActiveRecordId("BOLOs");
 		if (isEnvBrowser()) {
 			bolos = [
 				{ id: 1, reportId: 'RPT-001', reportName: 'Armed Robbery - Vinewood', name: 'Marcus Johnson', type: 'citizen', notes: 'Wanted for armed robbery, considered dangerous. Last seen near Vinewood Blvd.', status: 'active', officer: 'Sgt. Miller', createdAt: '2026-03-15 14:30' },
@@ -48,7 +49,7 @@
 				{ id: 5, reportId: 'RPT-015', reportName: 'Jewelry Store Robbery', name: 'David Chen', type: 'citizen', notes: 'Suspect in jewelry store robbery. May be armed.', status: 'resolved', officer: 'Lt. Davis', createdAt: '2026-03-08 08:20' },
 			];
 			loading = false;
-			checkPendingBolo();
+			checkPendingBolo(recordId);
 			return;
 		}
 		try {
@@ -58,11 +59,16 @@
 			bolos = [];
 		}
 		loading = false;
-		checkPendingBolo();
+		checkPendingBolo(recordId);
 	});
 
-	function checkPendingBolo() {
-		const id = get(pendingBoloId);
+	function closeBolo() {
+		tabService.clearActiveRecord("BOLOs");
+		selectedBolo = null;
+	}
+
+	function checkPendingBolo(recordId?: number) {
+		const id = recordId ?? get(pendingBoloId);
 		if (id !== null) {
 			const bolo = bolos.find((b) => b.id === id);
 			if (bolo) {
@@ -72,7 +78,7 @@
 					statusFilter = "all";
 				}
 			}
-			clearPendingBolo();
+			if (recordId === undefined) clearPendingBolo();
 		}
 	}
 
@@ -271,11 +277,11 @@
 {#if selectedBolo}
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
-	<div class="modal-backdrop" onclick={(e) => { if (e.target === e.currentTarget) selectedBolo = null; }}>
+	<div class="modal-backdrop" onclick={(e) => { if (e.target === e.currentTarget) closeBolo(); }}>
 		<div class="modal" role="dialog" aria-modal="true" tabindex="-1">
 			<div class="modal-header">
 				<h3>BOLO Details</h3>
-				<button class="close-btn" aria-label="Close" onclick={() => (selectedBolo = null)}>
+				<button class="close-btn" aria-label="Close" onclick={closeBolo}>
 					<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
 				</button>
 			</div>
@@ -313,9 +319,9 @@
 				</div>
 				<div class="modal-footer-right">
 					{#if selectedBolo.reportId && selectedBolo.reportId !== "N/A"}
-						<button class="action-btn" onclick={() => { if (selectedBolo) goToReport(selectedBolo.reportId); }}>View Report</button>
+						<button class="action-btn" onclick={() => { if (selectedBolo) goToReport(selectedBolo.reportId); }} oncontextmenu={(event) => { if (selectedBolo) tabService.openInNewTab(event, "Reports", selectedBolo.reportId); }}>View Report</button>
 					{/if}
-					<button class="cancel-btn" onclick={() => (selectedBolo = null)}>Close</button>
+					<button class="cancel-btn" onclick={closeBolo}>Close</button>
 				</div>
 			</div>
 		</div>

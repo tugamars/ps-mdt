@@ -104,8 +104,8 @@
 		}
 	}
 
-	function viewReport(reportId: string) {
-		openReportInEditor(reportId);
+	function viewReport(reportId: string | number) {
+		openReportInEditor(String(reportId));
 		tabService.setActiveTab("Reports");
 		const activeInstance = tabService.getActiveInstance();
 		if (activeInstance) {
@@ -190,7 +190,7 @@
 
 	function openWarrant(reportId: number) {
 		if (!reportId) return;
-		openReportInEditor(reportId);
+		openReportInEditor(String(reportId));
 		tabService.setActiveTab("Reports");
 		const activeInstance = tabService.getActiveInstance();
 		if (activeInstance) {
@@ -298,7 +298,7 @@
 						<div class="empty-state">No active warrants</div>
 					{:else}
 						{#each pagedWarrants as warrant}
-							<button class="list-item" onclick={() => openWarrant(warrant.reportid)}>
+							<button class="list-item" onclick={() => openWarrant(warrant.reportid)} oncontextmenu={(event) => tabService.openInNewTab(event, "Reports", String(warrant.reportid))}>
 								<div class="item-left">
 									<span class="item-name">{warrant.name}</span>
 									<span class="item-meta">
@@ -338,7 +338,7 @@
 						<div class="empty-state">No active BOLOs</div>
 					{:else}
 						{#each pagedBolos as bolo}
-							<button class="list-item" onclick={() => viewBolo(bolo.id)}>
+							<button class="list-item" onclick={() => viewBolo(bolo.id)} oncontextmenu={(event) => tabService.openInNewTab(event, "BOLOs", bolo.id)}>
 								<div class="item-left">
 									<span class="item-name">{bolo.name}</span>
 									<span class="item-meta">
@@ -385,6 +385,7 @@
 								isExpanded={reportOpened === report.id}
 								onToggle={openReport}
 								onNavigate={viewReport}
+								onOpenInNewTab={(event, id) => tabService.openInNewTab(event, "Reports", String(id))}
 							/>
 						{/each}
 					{/if}
@@ -408,7 +409,7 @@
 							<div class="empty-state">No pending warrants</div>
 						{:else}
 							{#each dojWarrantReviews as wr}
-								<button class="list-item-btn" onclick={() => tabService.openTab('warrant_review')}>
+								<button class="list-item-btn" onclick={() => tabService.navigate("Warrant Review")} oncontextmenu={(event) => tabService.openInNewTab(event, "Warrant Review")}>
 									<span class="item-name">{wr.citizen_name || wr.citizenid}</span>
 									<span class="item-meta">{wr.status || 'pending'} · {new Date(wr.created_at).toLocaleDateString()}</span>
 								</button>
@@ -426,7 +427,7 @@
 							<div class="empty-state">No court cases</div>
 						{:else}
 							{#each dojCourtCases as cc}
-								<button class="list-item-btn" onclick={() => tabService.openTab('court_cases')}>
+								<button class="list-item-btn" onclick={() => tabService.navigate("Court Cases")} oncontextmenu={(event) => tabService.openInNewTab(event, "Court Cases")}>
 									<span class="item-name">{cc.title || cc.case_number}</span>
 									<span class="item-meta">{cc.status} · {new Date(cc.created_at || cc.filed_date).toLocaleDateString()}</span>
 								</button>
@@ -444,7 +445,7 @@
 							<div class="empty-state">No court orders</div>
 						{:else}
 							{#each dojCourtOrders as co}
-								<button class="list-item-btn" onclick={() => tabService.openTab('court_orders')}>
+								<button class="list-item-btn" onclick={() => tabService.navigate("Court Orders")} oncontextmenu={(event) => tabService.openInNewTab(event, "Court Orders")}>
 									<span class="item-name">{co.title || co.order_number}</span>
 									<span class="item-meta">{co.status} · {new Date(co.created_at).toLocaleDateString()}</span>
 								</button>

@@ -6,11 +6,13 @@
 		isExpanded = false,
 		onToggle,
 		onNavigate,
+		onOpenInNewTab,
 	}: {
 		report: DashboardData["recentReports"][0];
 		isExpanded?: boolean;
 		onToggle: (id: number) => void;
 		onNavigate: (id: number) => void;
+		onOpenInNewTab: (event: MouseEvent, id: number) => void;
 	} = $props();
 </script>
 
@@ -30,7 +32,7 @@
 			<button class="action-btn" onclick={() => onToggle(report.id)} title={isExpanded ? "Hide preview" : "Quick view"}>
 				<span class="material-icons">{isExpanded ? "visibility_off" : "visibility"}</span>
 			</button>
-			<button class="action-btn goto" onclick={() => onNavigate(report.id)} title="Go to report">
+			<button class="action-btn goto" onclick={() => onNavigate(report.id)} oncontextmenu={(event) => onOpenInNewTab(event, report.id)} title="Go to report">
 				<span class="material-icons">open_in_new</span>
 			</button>
 		</div>
