@@ -165,7 +165,8 @@ end)
 ps.registerCallback(resourceName .. ':server:getOfficerFTOHistory', function(source, officerCitizenId)
     local src = source
     if not CheckAuth(src) then return {} end
-    if not officerCitizenId or officerCitizenId == '' then return {} end
+    if type(officerCitizenId) ~= 'string' or officerCitizenId == '' then return {} end
+    if not CheckPermission(src, 'fto_view') then return {} end
 
     local ok, rows = pcall(MySQL.query.await, [[
         SELECT a.id, a.fto_number, a.status, a.trainer_name, a.trainee_name,
@@ -176,7 +177,8 @@ ps.registerCallback(resourceName .. ':server:getOfficerFTOHistory', function(sou
         FROM mdt_fto_assignments a
         LEFT JOIN mdt_fto_phases p ON a.current_phase_id = p.id
         WHERE a.trainee_citizenid = ? OR a.trainer_citizenid = ?
-        ORDER BY a.created_at DESC
+        ORDER BY a.created_at DESC, a.id DESC
+        LIMIT 50
     ]], { officerCitizenId, officerCitizenId })
 
     return (ok and rows) or {}

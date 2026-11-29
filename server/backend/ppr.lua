@@ -108,14 +108,8 @@ ps.registerCallback(resourceName .. ':server:getOfficerPPRHistory', function(sou
     local src = source
     if not CheckAuth(src) then return {} end
 
-    if not officerCitizenId or officerCitizenId == '' then return {} end
-
-    -- Permission check: ppr_view OR own record
-    local citizenId = ps.getIdentifier(src)
-    local hasPPRView = CheckPermission(src, 'ppr_view')
-    if not hasPPRView and officerCitizenId ~= citizenId then
-        return {}
-    end
+    if type(officerCitizenId) ~= 'string' or officerCitizenId == '' then return {} end
+    if not CheckPermission(src, 'ppr_view') then return {} end
 
     local ok, rows = pcall(MySQL.query.await, [[
         SELECT id, ppr_number, category, title, author_name, incident_date, created_at
