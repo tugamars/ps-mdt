@@ -73,6 +73,7 @@
 	let showOfficerSearchForEdit = $state(false);
 
 	const searchService = createSearchService();
+	let officerSearchInFlight: Promise<SearchResult[]> | undefined;
 	let showInvestigatorSearch = $state(false);
 
 	let canManage = $derived(authService?.hasPermission('ia_manage') ?? false);
@@ -219,13 +220,21 @@
 		}
 	}
 
+	function searchOfficerRoster(query: string) {
+		// ps_lib tracks one pending request per callback name.
+		officerSearchInFlight ??= searchService.searchOfficers(query).finally(() => {
+			officerSearchInFlight = undefined;
+		});
+		return officerSearchInFlight;
+	}
+
 	async function handleInvestigatorSearch(query: string) {
-		investigatorSearchQuery = query;
-		if (!query.trim()) {
+		const term = query.trim();
+		if (term.length < 2) {
 			searchService.clearResults();
 			return;
 		}
-		await searchService.searchOfficers(query);
+		await searchOfficerRoster(term);
 	}
 
 	async function handleSelectInvestigator(person: { citizenid?: string; id?: string }) {
@@ -334,18 +343,19 @@
 		officerResults = [];
 		if (term.length < 2) return;
 
-		const results = await searchService.searchOfficers(term);
+		const results = await searchOfficerRoster(term);
 		if (request !== officerSearchRequest || !showOfficerSearchForEdit || !Array.isArray(results)) return;
 		officerResults = results.filter(person =>
-			[person.fullName, person.citizenid, person.badgeId].some(value => value?.toLowerCase().includes(term))
+			[person.fullName, person.citizenid, person.badgeId].some(value => String(value ?? "").toLowerCase().includes(term))
 		).slice(0, 20);
 	}
 
 	function handleSelectOfficerForEdit(person: SearchResult) {
-		if (!person.citizenid) return;
-		editOfficerCitizenId = person.citizenid;
+		const citizenId = String(person.citizenid ?? "").trim();
+		if (!citizenId) return;
+		editOfficerCitizenId = citizenId;
 		editOfficerName = person.fullName || '';
-		editOfficerBadge = person.badgeId || '';
+		editOfficerBadge = String(person.badgeId ?? "");
 		showOfficerSearchForEdit = false;
 		officerResults = [];
 	}
