@@ -1,3 +1,4 @@
+local OfficerAwardData = require 'server.officer_awards'
 
 local function getRadioChannel(playerSource)
     if not playerSource then return 0 end
@@ -68,6 +69,7 @@ ps.registerCallback('ps-mdt:server:getOfficerProfile', function(source, payload)
         picture = profile.profilepicture or '', phone = profile.officer_phone or '', email = profile.officer_email or '',
         canEdit = requesterCitizenId ~= '' and requesterCitizenId == requestedCitizenId,
         certifications = decodeCertifications(profile.certifications), reports = reports, cases = cases,
+        awards = OfficerAwardData.getAwards(citizenid, true),
         stats = {
             last30Days = { reports = tonumber(reportStats.reports_last_30) or 0, arrests = tonumber(reportStats.arrests_last_30) or 0,
                 citations = tonumber(reportStats.citations_last_30) or 0, fines = tonumber(chargeStats.fines_last_30) or 0,

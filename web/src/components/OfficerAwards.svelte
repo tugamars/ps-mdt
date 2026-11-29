@@ -4,7 +4,7 @@
 	import { globalNotifications } from "../services/notificationService.svelte";
 	import { fetchNui } from "../utils/fetchNui";
 
-	let { citizenid }: { citizenid: string } = $props();
+	let { citizenid, onassignment }: { citizenid: string; onassignment: (citizenid: string) => void } = $props();
 
 	interface OfficerAward {
 		id: number;
@@ -53,6 +53,7 @@
 				return;
 			}
 			award.assigned = assigned;
+			onassignment(citizenid);
 			globalNotifications.success(assigned ? "Award assigned" : "Award revoked");
 		} catch {
 			globalNotifications.error("Failed to update award");

@@ -56,6 +56,8 @@
 	}
 
 	let profileCitizenId = $derived(getProfileCitizenId());
+	let awardRevision = $state(0);
+	let profileAwardsChanged = false;
 	let isLoading = $state(Boolean(getProfileCitizenId()));
 	let searchQuery = $state("");
 	let sortColumn = $state<string>("");
@@ -356,6 +358,10 @@
 	}
 
 	function closeBossPanel() {
+		if (profileAwardsChanged) {
+			awardRevision++;
+			profileAwardsChanged = false;
+		}
 		showBossPanel = false;
 		showFireConfirm = false;
 		selectedOfficer = null;
@@ -596,7 +602,7 @@
 	<RecordLoading message="Loading officer profile…" />
 {:else if profileOfficer}
 	{#key profileOfficer.citizenid}
-		<OfficerProfile officer={profileOfficer} {currentCitizenId} {authService} onopenrecord={openOfficerRecord} onclose={closeOfficerProfile} onListInNewTab={(event) => tabService.openInNewTab(event, "Roster")} onmanage={canOpenPanel ? () => openOfficerManagement(profileOfficer!) : undefined} />
+		<OfficerProfile officer={profileOfficer} {awardRevision} {currentCitizenId} {authService} onopenrecord={openOfficerRecord} onclose={closeOfficerProfile} onListInNewTab={(event) => tabService.openInNewTab(event, "Roster")} onmanage={canOpenPanel ? () => openOfficerManagement(profileOfficer!) : undefined} />
 	{/key}
 {:else}
 <div class="roster-page">
@@ -891,7 +897,11 @@
 
 				{:else if bossPanelTab === "awards" && selectedOfficer.citizenid}
 					{#key selectedOfficer.citizenid}
-						<OfficerAwards citizenid={selectedOfficer.citizenid} />
+						<OfficerAwards citizenid={selectedOfficer.citizenid} onassignment={(citizenid) => {
+							if (citizenid !== profileCitizenId) return;
+							if (showBossPanel) profileAwardsChanged = true;
+							else awardRevision++;
+						}} />
 					{/key}
 				{:else if bossPanelTab === "callsign"}
 					<div class="boss-section">
