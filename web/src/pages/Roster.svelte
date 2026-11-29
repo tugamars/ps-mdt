@@ -5,11 +5,13 @@
 	import { debugData } from "../utils/debugData";
 	import { isEnvBrowser } from "../utils/misc";
 	import { NUI_EVENTS } from "../constants/nuiEvents";
+	import { getTabsForJob } from "../constants";
 	import { globalNotifications } from "../services/notificationService.svelte";
 	import type { AuthService } from "../services/authService.svelte";
+	import type { RecordTab, TabService } from "../services/tabService.svelte";
 	import OfficerProfile from "../components/OfficerProfile.svelte";
 
-	let { authService, tabService }: { authService?: AuthService; tabService?: any } = $props();
+	let { authService, tabService }: { authService?: AuthService; tabService: TabService } = $props();
 
 	interface Officer {
 		id: string;
@@ -73,8 +75,10 @@
 	let editCallsign = $state("");
 	let isSavingBoss = $state(false);
 	let showFireConfirm = $state(false);
-	let showOfficerProfile = $state(false);
-	let profileOfficer = $state<Officer | null>(null);
+	let profileOfficer = $derived.by(() => {
+		const citizenId = tabService.getActiveInstance()?.data?.rosterOfficerId;
+		return citizenId ? officers.find(officer => officer.citizenid === citizenId) : undefined;
+	});
 	let currentCitizenId = $derived(authService?.playerData?.citizenid || "");
 
 	let canManageCerts = $derived(authService?.hasPermission("roster_manage_certifications") ?? false);
@@ -317,13 +321,25 @@
 	}
 
 	function openOfficerProfile(officer: Officer) {
-		profileOfficer = officer;
-		showOfficerProfile = true;
+		const instance = tabService.getActiveInstance();
+		if (instance && officer.citizenid) {
+			tabService.updateInstanceData(instance.id, { ...instance.data, rosterOfficerId: officer.citizenid });
+		}
 	}
 
 	function closeOfficerProfile() {
-		showOfficerProfile = false;
-		profileOfficer = null;
+		const instance = tabService.getActiveInstance();
+		if (instance?.data) delete instance.data.rosterOfficerId;
+	}
+
+	function openOfficerRecord(tab: RecordTab, id: number) {
+		const jobType = authService?.jobType ?? "leo";
+		if (jobType === "civilian" || !getTabsForJob(jobType).some(page => page.name === tab)
+			|| authService?.hasRawPermission(`tab_hidden_${tab.toLowerCase()}`)) {
+			globalNotifications.error(`${tab} is unavailable for your role`);
+			return;
+		}
+		tabService.openRecord(tab, id);
 	}
 
 	async function openOfficerManagement(officer: Officer) {
@@ -568,9 +584,9 @@
 	}
 </script>
 
-{#if showOfficerProfile && profileOfficer}
+{#if profileOfficer}
 	{#key profileOfficer.citizenid}
-		<OfficerProfile officer={profileOfficer} {currentCitizenId} {authService} onclose={closeOfficerProfile} onmanage={canOpenPanel ? () => openOfficerManagement(profileOfficer!) : undefined} />
+		<OfficerProfile officer={profileOfficer} {currentCitizenId} {authService} onopenrecord={openOfficerRecord} onclose={closeOfficerProfile} onmanage={canOpenPanel ? () => openOfficerManagement(profileOfficer!) : undefined} />
 	{/key}
 {:else}
 <div class="roster-page">
