@@ -202,13 +202,13 @@ ps.registerCallback(resourceName .. ':server:createFTOAssignment', function(sour
         INSERT INTO mdt_fto_assignments
         (fto_number, trainee_citizenid, trainee_name, trainer_citizenid, trainer_name,
          current_phase_id, status, start_date, notes)
-        VALUES ('', ?, ?, ?, ?, ?, 'active', ?, ?)
+        VALUES ('', ?, ?, ?, ?, NULLIF(?, ''), 'active', ?, NULLIF(?, ''))
     ]], {
         data.trainee_citizenid, data.trainee_name or '',
         data.trainer_citizenid, data.trainer_name or '',
-        tonumber(data.current_phase_id) or nil,
+        tonumber(data.current_phase_id) or '',
         data.start_date or os.date('%m/%d/%Y'),
-        data.notes or nil,
+        data.notes or '',
     })
 
     if not assignmentId then return { success = false, error = 'Failed to create assignment' } end
