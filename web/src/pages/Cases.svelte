@@ -90,6 +90,7 @@
 	});
 
 	onMount(async () => {
+		const recordId = tabService?.getActiveRecordId("Cases");
 		loadPinnedCasesFromStorage();
 		if (isEnvBrowser()) {
 			cases = [
@@ -103,6 +104,7 @@
 			return;
 		}
 		await Promise.all([loadCases(), loadDepartments()]);
+		if (recordId !== undefined) await selectCase(recordId);
 	});
 
 	async function loadDepartments() {
@@ -163,32 +165,29 @@
 	async function selectCase(caseId: number) {
 		isLoading = true;
 		const data = await caseService.getCase(caseId);
-		if (data) data.case.pinned = pinnedCases.some((item) => item.id === caseId);
+		if (!data) {
+			isLoading = false;
+			globalNotifications.error("Failed to load case details");
+			return;
+		}
+		data.case.pinned = pinnedCases.some((item) => item.id === caseId);
 		selectedCase = data;
 		caseFileTab = "overview";
 		showCaseView = true;
-		const auditResponse = data
-			? await caseService.getCaseAuditLogs(caseId, 1, auditPageSize)
-			: { items: [], total: 0 };
+		const auditResponse = await caseService.getCaseAuditLogs(caseId, 1, auditPageSize);
 		auditLogs = auditResponse.items || [];
 		auditTotal = auditResponse.total || 0;
 		pagedAuditLogs = auditLogs;
 		auditPage = 1;
 		evidencePage = 1;
-		if (data) {
-			updateChecklist(data);
-			const evidenceResponse = await caseService.getCaseEvidencePage(
-				caseId,
-				1,
-				pageSize,
-			);
-			if (evidenceResponse.success && evidenceResponse.data) {
-				pagedEvidence = evidenceResponse.data.items || [];
-				evidenceTotal = evidenceResponse.data.total || 0;
-			} else {
-				pagedEvidence = [];
-				evidenceTotal = 0;
-			}
+		updateChecklist(data);
+		const evidenceResponse = await caseService.getCaseEvidencePage(caseId, 1, pageSize);
+		if (evidenceResponse.success && evidenceResponse.data) {
+			pagedEvidence = evidenceResponse.data.items || [];
+			evidenceTotal = evidenceResponse.data.total || 0;
+		} else {
+			pagedEvidence = [];
+			evidenceTotal = 0;
 		}
 		isLoading = false;
 	}
@@ -319,6 +318,7 @@
 		const id = selectedCase.case.id;
 		const success = await caseService.deleteCase(id);
 		if (success) {
+			tabService?.clearActiveRecord("Cases");
 			selectedCase = null;
 			showCaseView = false;
 			await loadCases();
@@ -332,6 +332,7 @@
 	}
 
 	function closeCaseView() {
+		tabService?.clearActiveRecord("Cases");
 		showCreatePanel = false;
 		showCaseView = false;
 	}

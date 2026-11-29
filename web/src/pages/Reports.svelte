@@ -103,6 +103,8 @@
 	});
 
 	onMount(() => {
+		const recordId = tabService?.getActiveRecordId("Reports");
+		if (recordId !== undefined) viewReport(String(recordId));
 		if (isEnvBrowser()) {
 			const now = Date.now();
 			reports = [
@@ -210,6 +212,7 @@
 	);
 
 	function closeEditor() {
+		tabService?.clearActiveRecord("Reports");
 		showEditor = false;
 		editingReportId = null;
 		refreshReports();
