@@ -900,6 +900,8 @@ CREATE TABLE IF NOT EXISTS `mdt_ia_complaints` (
   `complainant_name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `complainant_phone` varchar(20) DEFAULT NULL,
   `officer_name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `department` varchar(64) DEFAULT NULL,
+  `officer_citizenid` varchar(50) DEFAULT NULL,
   `officer_badge` varchar(20) DEFAULT NULL,
   `category` enum('misconduct','excessive_force','corruption','negligence','discrimination','other') NOT NULL DEFAULT 'other',
   `description` text NOT NULL,
@@ -914,6 +916,8 @@ CREATE TABLE IF NOT EXISTS `mdt_ia_complaints` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `complaint_number` (`complaint_number`),
+  KEY `ia_department_created` (`department`, `created_at`, `id`),
+  KEY `ia_department_officer` (`department`, `officer_citizenid`),
   KEY `status` (`status`),
   KEY `assigned_to` (`assigned_to`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
