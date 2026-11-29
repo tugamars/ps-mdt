@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { onMount } from "svelte";
+	import { onMount, untrack } from "svelte";
 	import { isEnvBrowser } from "../utils/misc";
 	import { fetchNui } from "../utils/fetchNui";
 	import { NUI_EVENTS } from "../constants/nuiEvents";
 	import { globalNotifications } from "../services/notificationService.svelte";
 	import { createSearchService } from "../services/searchService.svelte";
-	import Pagination from "../components/Pagination.svelte";
+	import type { SearchResult } from "../interfaces/IReportEditor";
 	import PersonSearchModal from "../components/report-editor/PersonSearchModal.svelte";
 	import type { createTabService } from "../services/tabService.svelte";
 	import type { AuthService } from "../services/authService.svelte";
@@ -18,6 +18,8 @@
 		complainant_name: string;
 		complainant_phone?: string;
 		officer_name: string;
+		officer_citizenid?: string;
+		department?: string;
 		officer_badge?: string;
 		category: string;
 		description: string;
@@ -50,11 +52,19 @@
 	let searchQuery = $state("");
 	let statusFilter = $state<string>("all");
 	let page = $state(1);
-	let perPage = $state(20);
+	let hasMore = $state(false);
+	let listRequest = 0;
 	let noteContent = $state("");
 	let noteSubmitting = $state(false);
 	let statusUpdateValue = $state("");
 	let assignInvestigatorValue = $state("");
+	let departments = $state<{ name: string; label: string }[]>([]);
+	let editDepartment = $state("");
+	let pendingTransfer = $state("");
+	let savingInfo = $state(false);
+	let editOfficerCitizenId = $state("");
+	let officerResults = $state<SearchResult[]>([]);
+	let officerSearchRequest = 0;
 	let editOfficerName = $state("");
 	let editOfficerBadge = $state("");
 	let editIncidentDate = $state("");
@@ -64,7 +74,6 @@
 
 	const searchService = createSearchService();
 	let showInvestigatorSearch = $state(false);
-	let investigatorSearchQuery = $state("");
 
 	let canManage = $derived(authService?.hasPermission('ia_manage') ?? false);
 	let mounted = false;
@@ -82,11 +91,26 @@
 			mounted = true;
 			return;
 		}
+		loadDepartments();
 		await loadComplaints();
 		mounted = true;
 	});
 
+	async function loadDepartments() {
+		try {
+			const result = await fetchNui<typeof departments>(NUI_EVENTS.IA.GET_IA_DEPARTMENTS, {}, []);
+			if (Array.isArray(result)) departments = result;
+		} catch {
+			globalNotifications.error("Failed to load departments");
+		}
+	}
+
+	function departmentLabel(name: string) {
+		return departments.find(job => job.name === name)?.label || name || "Unassigned";
+	}
+
 	async function loadComplaints() {
+		const request = ++listRequest;
 		loading = true;
 		try {
 			const data = await fetchNui<{ complaints: IAComplaint[]; hasMore?: boolean; error?: string }>(
@@ -94,8 +118,11 @@
 				{ page, status: statusFilter === 'all' ? '' : statusFilter, search: searchQuery.trim() || '' },
 				{ complaints: [], hasMore: false }
 			);
-			complaints = data.complaints || [];
+			if (request !== listRequest) return;
+			complaints = Array.isArray(data.complaints) ? data.complaints : [];
+			hasMore = data.hasMore === true;
 		} catch (e) {
+			if (request !== listRequest) return;
 			console.error('[IA] loadComplaints error:', e);
 			globalNotifications.error("Failed to load complaints");
 		}
@@ -110,15 +137,13 @@
 				{ id },
 				{ success: true, data: { complaint: complaints.find(c => c.id === id)!, notes: [] } }
 			);
-			const detail = response?.data || { complaint: complaints.find(c => c.id === id)!, notes: [] };
+			const detail = response?.data;
+			if (!response?.success || !detail?.complaint) throw new Error("IA complaint unavailable");
 			selectedComplaint = detail;
 			if (detail?.complaint) {
 				statusUpdateValue = detail.complaint.status;
 				assignInvestigatorValue = detail.complaint.assigned_to_name || "";
-				editOfficerName = detail.complaint.officer_name || "";
-				editOfficerBadge = detail.complaint.officer_badge || "";
-				editIncidentDate = detail.complaint.incident_date || "";
-				editIncidentLocation = detail.complaint.incident_location || "";
+				resetComplaintEditor(detail.complaint);
 			}
 		} catch {
 			globalNotifications.error("Failed to load complaint details");
@@ -130,6 +155,8 @@
 		selectedComplaint = null;
 		noteContent = "";
 		editMode = false;
+		pendingTransfer = "";
+		page = 1;
 		if (!isEnvBrowser()) loadComplaints();
 	}
 
@@ -212,7 +239,7 @@
 			});
 			showInvestigatorSearch = false;
 			searchService.clearResults();
-			investigatorSearchQuery = "";
+
 			await selectComplaint(selectedComplaint.complaint.id);
 			globalNotifications.success("Investigator assigned");
 		} catch {
@@ -249,37 +276,78 @@
 		}
 	}
 
-	async function handleSaveComplaintInfo() {
-		if (!selectedComplaint || !canManage) return;
+	function resetComplaintEditor(complaint: IAComplaint) {
+		editDepartment = complaint.department || "";
+		pendingTransfer = "";
+		editOfficerCitizenId = complaint.officer_citizenid || "";
+		editOfficerName = complaint.officer_name || "";
+		editOfficerBadge = complaint.officer_badge || "";
+		editIncidentDate = complaint.incident_date || "";
+		editIncidentLocation = complaint.incident_location || "";
+	}
+
+	async function handleSaveComplaintInfo(confirmedDepartment = "") {
+		if (!selectedComplaint || !canManage || savingInfo) return;
+		const complaint = selectedComplaint.complaint;
+		const transferring = editDepartment !== (complaint.department || "");
+		if (transferring && confirmedDepartment !== editDepartment) {
+			pendingTransfer = editDepartment;
+			return;
+		}
+
+		savingInfo = true;
 		try {
-			await fetchNui(NUI_EVENTS.IA.UPDATE_IA_COMPLAINT_INFO, {
-				id: selectedComplaint.complaint.id,
-				officer_name: editOfficerName.trim(),
-				officer_badge: editOfficerBadge.trim(),
-				incident_date: editIncidentDate,
-				incident_location: editIncidentLocation.trim(),
-			});
+			const result = await fetchNui<{ success: boolean; error?: string; transferred?: boolean }>(
+				NUI_EVENTS.IA.UPDATE_IA_COMPLAINT_INFO,
+				{
+					id: complaint.id,
+					department: transferring ? editDepartment : undefined,
+					confirmDepartment: confirmedDepartment || undefined,
+					officer_citizenid: editOfficerCitizenId !== (complaint.officer_citizenid || "")
+						? editOfficerCitizenId : undefined,
+					officer_name: editOfficerName.trim(),
+					officer_badge: editOfficerBadge.trim(),
+					incident_date: editIncidentDate,
+					incident_location: editIncidentLocation.trim(),
+				}
+			);
+			if (!result?.success) throw new Error(result?.error || "Failed to update complaint info");
 			editMode = false;
-			await selectComplaint(selectedComplaint.complaint.id);
-			globalNotifications.success("Complaint info updated");
-		} catch {
-			globalNotifications.error("Failed to update complaint info");
+			pendingTransfer = "";
+			if (result.transferred) {
+				goBack();
+				globalNotifications.success("Complaint transferred");
+			} else {
+				await selectComplaint(complaint.id);
+				globalNotifications.success("Complaint info updated");
+			}
+		} catch (error) {
+			globalNotifications.error(error instanceof Error ? error.message : "Failed to update complaint info");
+		} finally {
+			savingInfo = false;
 		}
 	}
 
 	async function handleOfficerSearchForEdit(query: string) {
-		if (!query.trim()) {
-			searchService.clearResults();
-			return;
-		}
-		await searchService.searchOfficers(query);
+		const request = ++officerSearchRequest;
+		const term = query.trim().toLowerCase();
+		officerResults = [];
+		if (term.length < 2) return;
+
+		const results = await searchService.searchOfficers(term);
+		if (request !== officerSearchRequest || !showOfficerSearchForEdit || !Array.isArray(results)) return;
+		officerResults = results.filter(person =>
+			[person.fullName, person.citizenid, person.badgeId].some(value => value?.toLowerCase().includes(term))
+		).slice(0, 20);
 	}
 
-	function handleSelectOfficerForEdit(person: { citizenid?: string; id?: string; fullName?: string; badgeId?: string }) {
+	function handleSelectOfficerForEdit(person: SearchResult) {
+		if (!person.citizenid) return;
+		editOfficerCitizenId = person.citizenid;
 		editOfficerName = person.fullName || '';
 		editOfficerBadge = person.badgeId || '';
 		showOfficerSearchForEdit = false;
-		searchService.clearResults();
+		officerResults = [];
 	}
 
 	function formatLabel(value: string): string {
@@ -352,16 +420,13 @@
 		return filtered;
 	});
 
-	let paginatedComplaints = $derived.by(() => {
-		const start = (page - 1) * perPage;
-		return allFilteredComplaints.slice(start, start + perPage);
-	});
+	let paginatedComplaints = $derived(isEnvBrowser() ? allFilteredComplaints : complaints);
 
 	$effect(() => {
 		searchQuery;
 		statusFilter;
 		page = 1;
-		if (mounted && !isEnvBrowser()) loadComplaints();
+		if (mounted && !isEnvBrowser()) untrack(loadComplaints);
 	});
 </script>
 
@@ -369,7 +434,7 @@
 	{#if selectedComplaint}
 		<!-- ==================== DETAIL VIEW ==================== -->
 		<div class="topbar">
-			<button class="back-btn" onclick={goBack}>
+			<button class="back-btn" disabled={savingInfo} onclick={goBack}>
 				<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
 				Back to Complaints
 			</button>
@@ -387,10 +452,10 @@
 							{#if canManage}
 								<div class="inline-controls">
 									{#if editMode}
-										<button class="action-btn" onclick={handleSaveComplaintInfo}>Save</button>
-										<button class="action-btn" onclick={() => { editMode = false; }}>Cancel</button>
+										<button class="action-btn" disabled={savingInfo} onclick={() => handleSaveComplaintInfo()}>Save</button>
+										<button class="action-btn" disabled={savingInfo} onclick={() => { editMode = false; pendingTransfer = ""; }}>Cancel</button>
 									{:else}
-										<button class="action-btn" onclick={() => { editMode = true; }}>Edit</button>
+										<button class="action-btn" onclick={() => { if (selectedComplaint) resetComplaintEditor(selectedComplaint.complaint); editMode = true; }}>Edit</button>
 									{/if}
 								</div>
 							{/if}
@@ -400,13 +465,13 @@
 								<div class="field-group">
 									<span class="field-label">Officer</span>
 									<div class="inline-controls">
-										<input type="text" class="form-input" bind:value={editOfficerName} placeholder="Officer name" />
-										<button class="action-btn" onclick={() => (showOfficerSearchForEdit = true)}>Search</button>
+										<input type="text" class="form-input" bind:value={editOfficerName} readonly={!!editOfficerCitizenId} placeholder="Officer name" />
+										<button class="action-btn" disabled={savingInfo} onclick={() => { officerResults = []; showOfficerSearchForEdit = true; }}>{editOfficerCitizenId ? "Change" : "Link officer"}</button>
 									</div>
 								</div>
 								<div class="field-group">
 									<span class="field-label">Badge</span>
-									<input type="text" class="form-input" bind:value={editOfficerBadge} placeholder="Badge #" />
+									<input type="text" class="form-input" bind:value={editOfficerBadge} readonly={!!editOfficerCitizenId} placeholder="Badge #" />
 								</div>
 								<div class="field-group">
 									<span class="field-label">Incident Date</span>
@@ -417,11 +482,46 @@
 									<input type="text" class="form-input" bind:value={editIncidentLocation} placeholder="Location" />
 								</div>
 							</div>
+							<div class="field-row">
+								<div class="field-group">
+									<label class="field-label" for="ia-department">Department</label>
+									<select id="ia-department" class="form-input" bind:value={editDepartment}
+										disabled={savingInfo} onchange={() => { pendingTransfer = ""; }}>
+										{#if !departments.some(job => job.name === selectedComplaint?.complaint.department)}
+											<option value={selectedComplaint.complaint.department || ""}>{departmentLabel(selectedComplaint.complaint.department || "")}</option>
+										{/if}
+										{#each departments as job (job.name)}
+											<option value={job.name}>{job.label}</option>
+										{/each}
+									</select>
+								</div>
+								{#if editOfficerCitizenId}
+									<div class="field-group">
+										<span class="field-label">Linked citizen ID</span>
+										<span class="field-value">{editOfficerCitizenId}</span>
+									</div>
+								{/if}
+							</div>
+							{#if pendingTransfer}
+								<div class="inline-controls transfer-confirm">
+									<span>Transfer to {departmentLabel(pendingTransfer)}? This complaint will leave your department's IA list.</span>
+									<button class="action-btn" disabled={savingInfo} onclick={() => handleSaveComplaintInfo(pendingTransfer)}>Confirm transfer</button>
+									<button class="action-btn" disabled={savingInfo} onclick={() => { pendingTransfer = ""; }}>Cancel</button>
+								</div>
+							{/if}
 						{:else}
 							<div class="field-row">
 								<div class="field-group">
 									<span class="field-label">Officer</span>
-									<span class="field-value">{selectedComplaint.complaint.officer_name || '-'}{selectedComplaint.complaint.officer_badge ? ` (#${selectedComplaint.complaint.officer_badge})` : ''}</span>
+									<span class="field-value">{selectedComplaint.complaint.officer_name || '-'}{selectedComplaint.complaint.officer_badge ? ` (#${selectedComplaint.complaint.officer_badge})` : ''}
+										{#if !selectedComplaint.complaint.officer_citizenid}
+											<span class="officer-warning" title="No officer is linked to this complaint">⚑ Officer not linked</span>
+										{/if}
+									</span>
+								</div>
+								<div class="field-group">
+									<span class="field-label">Department</span>
+									<span class="field-value">{departmentLabel(selectedComplaint.complaint.department || "")}</span>
 								</div>
 								<div class="field-group">
 									<span class="field-label">Category</span>
@@ -610,7 +710,11 @@
 								<span class="pill {getStatusPillClass(item.status)}">{formatLabel(item.status)}</span>
 							</span>
 							<span>{formatLabel(item.category)}</span>
-							<span>{item.officer_name}</span>
+							<span class="row-officer"><span title={item.officer_name}>{item.officer_name || '-'}</span>
+								{#if !item.officer_citizenid}
+									<span class="officer-warning" title="No officer is linked to this complaint">⚑ Unlinked</span>
+								{/if}
+							</span>
 							<span>{item.complainant_name}</span>
 							<span>{formatDateValue(item.created_at)}</span>
 							<span>{item.assigned_to_name || 'Unassigned'}</span>
@@ -618,13 +722,13 @@
 					{/each}
 				</div>
 			{/if}
-			<Pagination
-				currentPage={page}
-				totalItems={allFilteredComplaints.length}
-				perPage={perPage}
-				onPageChange={(p) => { page = p; }}
-				onPerPageChange={(pp) => { perPage = pp; page = 1; }}
-			/>
+			{#if page > 1 || hasMore}
+				<div class="inline-controls ia-pagination">
+					<button class="action-btn" disabled={loading || page <= 1} onclick={() => { page--; loadComplaints(); }}>Previous</button>
+					<span>Page {page}</span>
+					<button class="action-btn" disabled={loading || !hasMore} onclick={() => { page++; loadComplaints(); }}>Next</button>
+				</div>
+			{/if}
 		</div>
 	{/if}
 </div>
@@ -632,11 +736,10 @@
 <PersonSearchModal
 	show={showInvestigatorSearch}
 	title="Search Officers"
-	searchQuery={investigatorSearchQuery}
 	searchResults={searchService.state.results}
 	onClose={() => {
 		showInvestigatorSearch = false;
-		investigatorSearchQuery = "";
+
 	}}
 	onSearch={handleInvestigatorSearch}
 	onSelect={handleSelectInvestigator}
@@ -644,18 +747,40 @@
 
 <PersonSearchModal
 	show={showOfficerSearchForEdit}
-	title="Search Officer"
-	searchQuery=""
-	searchResults={searchService.state.results}
+	title="Link officer"
+	searchResults={officerResults}
 	onClose={() => {
 		showOfficerSearchForEdit = false;
-		searchService.clearResults();
+		officerResults = [];
 	}}
 	onSearch={handleOfficerSearchForEdit}
 	onSelect={handleSelectOfficerForEdit}
 />
 
 <style>
+	.row-officer {
+		display: flex;
+		align-items: center;
+	}
+
+	.row-officer .officer-warning {
+		flex-shrink: 0;
+	}
+
+	.officer-warning,
+	.table-row .officer-warning {
+		color: #fbbf24;
+		font-size: 10px;
+		white-space: nowrap;
+		margin-left: 4px;
+	}
+
+	.transfer-confirm, .ia-pagination {
+		margin-top: 8px;
+		flex-wrap: wrap;
+		font-size: 11px;
+	}
+
 	/* ===== PAGE ===== */
 	.ia-page {
 		height: 100%;
@@ -934,6 +1059,7 @@
 		grid-template-columns: 2fr 1fr;
 		gap: 0;
 	}
+
 
 	.detail-main {
 		display: flex;
