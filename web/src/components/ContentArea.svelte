@@ -133,6 +133,7 @@
 				missionStatement={sopMissionStatement}
 			/>
 		{:else}
+		{#key tabService.getActiveInstance()?.id}
 		{#if !canAccessPage(authService, activeComponent, moduleService.getTabByName(tabService.getActiveInstanceTab()))}
 			<div class="denied-overlay">
 				<div class="denied-card">
@@ -142,7 +143,7 @@
 						You do not have permission to access <strong>{getPageLabel(activeComponent)}</strong>.
 						Contact a supervisor to request access.
 					</span>
-					<button class="denied-btn" onclick={() => tabService.setActiveTab("Dashboard")}>
+					<button class="denied-btn" onclick={() => tabService.navigate("Dashboard")} oncontextmenu={(event) => tabService.openInNewTab(event, "Dashboard")}>
 						<span class="material-icons denied-btn-icon">arrow_back</span>
 						Back to Dashboard
 					</button>
@@ -160,9 +161,7 @@
 		{:else if (activeComponent as any) === "bolos"}
 			<Bolos {tabService} />
 		{:else if activeComponent === "reports"}
-			{#key tabService.getActiveInstance()?.id}
-				<Reports {instanceStateService} {tabService} jobType={authService.jobType} />
-			{/key}
+			<Reports {instanceStateService} {tabService} jobType={authService.jobType} />
 		{:else if activeComponent === "warrants"}
 			<Warrants {tabService} />
 		{:else if activeComponent === "charges"}
@@ -176,11 +175,9 @@
 		{:else if activeComponent === "vehicles"}
 			<Vehicles {tabService} />
 		{:else if activeComponent === "weapons"}
-			<Weapons />
+			<Weapons {tabService} />
 		{:else if activeComponent === "cases"}
-			{#key tabService.getActiveInstance()?.id}
-				<Cases {tabService} />
-			{/key}
+			<Cases {tabService} />
 		{:else if String(activeComponent) === "evidence"}
 			<Evidence {tabService} />
 		{:else if activeComponent === "cameras"}
@@ -188,17 +185,11 @@
 		{:else if activeComponent === "bodycams"}
 			<Bodycams />
 		{:else if activeComponent === "ia"}
-			{#key tabService.getActiveInstance()?.id}
-				<IA {tabService} {authService} />
-			{/key}
+			<IA {tabService} {authService} />
 		{:else if activeComponent === "ppr"}
-			{#key tabService.getActiveInstance()?.id}
-				<PPR {tabService} {authService} />
-			{/key}
+			<PPR {tabService} {authService} />
 		{:else if activeComponent === "fto"}
-			{#key tabService.getActiveInstance()?.id}
-				<FTO {tabService} {authService} />
-			{/key}
+			<FTO {tabService} {authService} />
 		{:else if activeComponent === "sop"}
 			<SOP {authService} />
 		{:else if activeComponent === "management"}
@@ -223,6 +214,7 @@
 				message="Component not found"
 			/>
 		{/if}
+		{/key}
 		{/if}
 	{:else}
 		<LoginOverlay {authService} />

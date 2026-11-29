@@ -1,19 +1,9 @@
-<script lang="ts">
-	import { onMount } from "svelte";
-	import { fetchNui } from "../utils/fetchNui";
-	import { useNuiEvent } from "../utils/useNuiEvent";
-	import { isEnvBrowser } from "../utils/misc";
-	import { NUI_EVENTS } from "../constants/nuiEvents";
-	import { openReportInEditor } from "../stores/reportsStore";
-	import type { createTabService } from "../services/tabService.svelte";
-	import { globalNotifications } from "../services/notificationService.svelte";
-	import { compressImage } from "../services/uploadService";
-	import { openBoloDetail } from "../stores/navigationStore";
-	import Pagination from "../components/Pagination.svelte";
+<script module lang="ts">
+	import type { TabInstance } from "../interfaces/IMDT";
 
 	interface Citizen {
 		id: number;
-		cid: string;
+		cid: string | number;
 		firstName: string;
 		lastName: string;
 		gender: string;
@@ -26,6 +16,30 @@
 		arrests: number;
 		flags: string[];
 	}
+
+	interface CitizenListState {
+		search: string;
+		page: number;
+		perPage: number;
+		result?: { rows: Citizen[]; search: string; page: number; totalPages: number; totalRecords: number };
+	}
+
+	const citizenLists = new WeakMap<TabInstance, CitizenListState>();
+</script>
+
+<script lang="ts">
+	import { onDestroy, onMount } from "svelte";
+	import { fetchNui } from "../utils/fetchNui";
+	import { useNuiEvent } from "../utils/useNuiEvent";
+	import { isEnvBrowser } from "../utils/misc";
+	import { NUI_EVENTS } from "../constants/nuiEvents";
+	import { openReportInEditor } from "../stores/reportsStore";
+	import type { createTabService } from "../services/tabService.svelte";
+	import { globalNotifications } from "../services/notificationService.svelte";
+	import { compressImage } from "../services/uploadService";
+	import { openBoloDetail } from "../stores/navigationStore";
+	import Pagination from "../components/Pagination.svelte";
+	import RecordLoading from "../components/RecordLoading.svelte";
 
 	interface CustomLicenseStatus {
 		id: number;
@@ -106,19 +120,26 @@
 	let canManageLicenses = $derived(authService?.hasPermission('citizens_edit_licenses') ?? !isEMS);
 
 	const isEMS = $derived(jobType === 'ems');
-	let searchQuery = $state("");
-	let citizens: Citizen[] = $state([]);
-	let loading = $state(true);
+	const tab = tabService.getActiveInstance();
+	const savedList = tab && citizenLists.get(tab);
+	const savedResult = savedList?.result;
+	let searchQuery = $state(savedList?.search ?? "");
+	let citizens: Citizen[] = $state(savedResult?.rows ?? []);
+	let loading = $state(false);
+	let loadedSearch = savedResult?.search;
+	let loadedPage = savedResult?.page;
+	let listRequest = 0;
 	let selectedProfile: CitizenProfile | null = $state(null);
+	const initialCitizenId = tabService.getActiveTextRecordId("Citizens") ?? tabService.getActiveRecordId("Citizens");
+	let profileLoading = $state(initialCitizenId !== undefined);
 	let copyNotice = $state("");
 	let copyTimeout: ReturnType<typeof setTimeout> | null = null;
 	let debounceTimeout: ReturnType<typeof setTimeout> | null = null; // Debounce timeout for search
 
-	// im sure there's a better more streamlined way to do this, but here's a bandaid.
-	let citizenPage = $state(1);
-	let citizenPerPage = $state(20);
-	let citizenTotalPages = $state(1); // how many pages exist
-	let citizenTotalRecords = $state(0);
+	let citizenPage = $state(savedList?.page ?? 1);
+	let citizenPerPage = $state(savedList?.perPage ?? 20);
+	let citizenTotalPages = $state(savedResult?.totalPages ?? 1);
+	let citizenTotalRecords = $state(savedResult?.totalRecords ?? 0);
 
 	let filteredCitizens = $derived.by(() => {
 		return citizens;
@@ -230,6 +251,7 @@
 
 	// This function will now accept page and search parameters
 	async function fetchCitizens(page: number, search: string) {
+		const request = ++listRequest;
 		loading = true;
 		try {
 			const result = await fetchNui(NUI_EVENTS.CITIZEN.GET_CITIZENS, {
@@ -237,10 +259,16 @@
 				search: search,
 			});
 
+			if (request !== listRequest) return;
+			loadedSearch = search;
+			loadedPage = page;
 			citizens = Array.isArray(result.data) ? result.data : [];
 			citizenTotalPages = Number(result?.totalPages) || 1;
-			citizenTotalRecords = Number(result?.total);
+			citizenTotalRecords = Number(result?.total) || 0;
 		} catch (error) {
+			if (request !== listRequest) return;
+			loadedSearch = undefined;
+			loadedPage = undefined;
 			globalNotifications.error("Failed to fetch citizens");
 			citizens = [];
 			citizenTotalPages = 1;
@@ -251,8 +279,11 @@
 
 	// Initial fetch on mount
 	onMount(async () => {
+		if (initialCitizenId !== undefined) void viewProfile(String(initialCitizenId));
+		if (loadedSearch === searchQuery && loadedPage === citizenPage) return;
 		if (isEnvBrowser()) {
-			loading = false;
+			loadedSearch = searchQuery;
+			loadedPage = citizenPage;
 			citizens = [
 				{ id: 1, cid: 'ABC12345', firstName: 'Marcus', lastName: 'Rodriguez', gender: 'Male', dob: '1990-05-15', phone: '555-0142', image: '', occupations: ['Mechanic', 'Taxi Driver'], properties: 2, vehicles: 3, arrests: 1, flags: ['Active Warrant', 'Violent'] },
 				{ id: 2, cid: 'DEF67890', firstName: 'Sarah', lastName: 'Chen', gender: 'Female', dob: '1995-11-22', phone: '555-0299', image: '', occupations: ['Doctor'], properties: 1, vehicles: 1, arrests: 0, flags: [] },
@@ -260,8 +291,26 @@
 			];
 			return;
 		}
-		// Perform initial fetch with current page (1) and empty search query
 		await fetchCitizens(citizenPage, searchQuery);
+	});
+
+	onDestroy(() => {
+		if (debounceTimeout) clearTimeout(debounceTimeout);
+		listRequest++;
+		if (!tab) return;
+
+		citizenLists.set(tab, {
+			search: searchQuery,
+			page: citizenPage,
+			perPage: citizenPerPage,
+			result: loadedSearch !== undefined && loadedPage !== undefined ? {
+				rows: $state.snapshot(citizens),
+				search: loadedSearch,
+				page: loadedPage,
+				totalPages: citizenTotalPages,
+				totalRecords: citizenTotalRecords,
+			} : undefined,
+		});
 	});
 
 	// Debounce search query changes
@@ -414,8 +463,10 @@
 				'GHI11223': { citizenid: 'GHI11223', firstName: 'James', lastName: 'Wilson', gender: 'Male', dob: '1988-03-08', phone: '555-0377', fingerprint: 'FP-3344-CDEF', image: '', occupations: [], properties: 0, vehicles: 2, arrests: 5, flags: ['Flight Risk'], licenses: { driver: false, weapon: false }, customLicenses: [{ id: 1, name: 'Hunting License', active: false }, { id: 2, name: 'Boating License', active: false }, { id: 3, name: 'Pilot License', active: false }], ownedVehicles: [{ plate: 'RUN4IT', vehicle: 'Comet' }, { plate: 'GHOST7', vehicle: 'Elegy' }], propertiesList: [], weapons: [{ id: 3, serial: 'WPN-5577', scratched: 0, weaponModel: 'weapon_assaultrifle' }], evidence: [], linkedReports: [{ id: 12, title: 'Evading Police', type: 'Incident' }], activeBolos: [] },
 			};
 			selectedProfile = mockProfiles[citizenId] || null;
+			profileLoading = false;
 			return;
 		}
+		profileLoading = true;
 		try {
 			const response = await fetchNui(NUI_EVENTS.CITIZEN.GET_CITIZEN, {
 				citizenid: citizenId,
@@ -423,7 +474,7 @@
 			if (response?.profile) {
 				selectedProfile = response.profile;
 				citizens = citizens.map((citizen) =>
-						citizen.cid === response.profile.citizenid
+						String(citizen.cid) === String(response.profile.citizenid)
 								? {
 									...citizen,
 									firstName: response.profile.firstName,
@@ -440,13 +491,18 @@
 								}
 								: citizen,
 				);
+			} else {
+				globalNotifications.error(response?.message || "Citizen profile unavailable");
 			}
 		} catch (error) {
 			globalNotifications.error("Failed to fetch citizen profile");
+		} finally {
+			profileLoading = false;
 		}
 	}
 
 	function closeProfile() {
+		tabService.clearActiveRecord("Citizens");
 		selectedProfile = null;
 	}
 
@@ -535,7 +591,7 @@
 				citizenImageBroken = false;
 				selectedProfile = { ...selectedProfile, image: result.imageUrl || base64 };
 				citizens = citizens.map((c) =>
-						c.cid === selectedProfile!.citizenid ? { ...c, image: result.imageUrl || base64 } : c,
+						String(c.cid) === String(selectedProfile!.citizenid) ? { ...c, image: result.imageUrl || base64 } : c,
 				);
 				globalNotifications.success(result.message || "Photo uploaded");
 			} else {
@@ -561,7 +617,7 @@
 					citizenImageBroken = false;
 					selectedProfile = { ...selectedProfile, image: result.imageUrl };
 					citizens = citizens.map((c) =>
-							c.cid === selectedProfile!.citizenid ? { ...c, image: result.imageUrl! } : c,
+							String(c.cid) === String(selectedProfile!.citizenid) ? { ...c, image: result.imageUrl! } : c,
 					);
 				}
 				globalNotifications.success(result.message || "Mugshot captured");
@@ -889,12 +945,14 @@
 </script>
 
 <div class="page">
-	{#if selectedProfile}
+	{#if profileLoading}
+		<RecordLoading message="Loading citizen profile…" />
+	{:else if selectedProfile}
 		<!-- ===== PROFILE VIEW ===== -->
 		<div class="profile-view">
 			<!-- Top bar -->
 			<div class="profile-topbar">
-				<button class="back-btn" onclick={closeProfile}>
+				<button class="back-btn" onclick={closeProfile} oncontextmenu={(event) => tabService.openInNewTab(event, "Citizens")}>
 					<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
 					Back
 				</button>
@@ -1054,7 +1112,7 @@
 												<span class="sitem-primary">Report #{w.reportid}</span>
 												<span class="sitem-secondary">Expires: {formatExpiryDate(w.expirydate)}</span>
 											</div>
-											<button class="sitem-arrow" title="View Report" onclick={() => goToWarrantReport(w.reportid)}>
+											<button class="sitem-arrow" title="View Report" onclick={() => goToWarrantReport(w.reportid)} oncontextmenu={(event) => tabService.openInNewTab(event, "Reports", String(w.reportid))}>
 												<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
 											</button>
 										</div>
@@ -1078,7 +1136,7 @@
 												<span class="sitem-primary">{b.type} BOLO</span>
 												{#if b.notes}<span class="sitem-secondary">{b.notes}</span>{/if}
 											</div>
-											<button class="sitem-arrow" title="View BOLO" onclick={() => goToBolo(b.id)}>
+											<button class="sitem-arrow" title="View BOLO" onclick={() => goToBolo(b.id)} oncontextmenu={(event) => tabService.openInNewTab(event, "BOLOs", b.id)}>
 												<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
 											</button>
 										</div>
@@ -1166,7 +1224,7 @@
 												<span class="sitem-primary">{r.title}</span>
 												<span class="sitem-secondary">{r.type}</span>
 											</div>
-											{#if !isEMS}<button class="view-btn" onclick={() => goToWarrantReport(r.id)}>View</button>{/if}
+											{#if !isEMS}<button class="view-btn" onclick={() => goToWarrantReport(r.id)} oncontextmenu={(event) => tabService.openInNewTab(event, "Reports", String(r.id))}>View</button>{/if}
 										</div>
 									{/each}
 								{:else}<div class="empty-msg">No reports</div>{/if}
@@ -1193,7 +1251,7 @@
 												<span class="sitem-primary">{r.title}</span>
 												<span class="sitem-secondary">{r.type}</span>
 											</div>
-											{#if !isEMS}<button class="view-btn" onclick={() => goToWarrantReport(r.id)}>View</button>{/if}
+											{#if !isEMS}<button class="view-btn" onclick={() => goToWarrantReport(r.id)} oncontextmenu={(event) => tabService.openInNewTab(event, "Reports", String(r.id))}>View</button>{/if}
 										</div>
 									{/each}
 								{:else}<div class="empty-msg">No reports</div>{/if}
@@ -1470,7 +1528,7 @@
 							{#if propertyDetail.keyholders && propertyDetail.keyholders.length > 0}
 								<div class="prop-keyholders-list">
 									{#each propertyDetail.keyholders as kh}
-										<button class="prop-person-row prop-person-clickable" onclick={() => { closePropertyDetail(); viewProfile(kh.citizenid); }}>
+										<button class="prop-person-row prop-person-clickable" {...tabService.recordLink("Citizens", kh.citizenid, () => { closePropertyDetail(); viewProfile(kh.citizenid); })}>
 											<div class="prop-person-avatar">
 												<svg width="13" height="13" fill="currentColor" viewBox="0 0 24 24"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
 											</div>
@@ -1573,7 +1631,7 @@
 				</div>
 				<div class="citizens-table">
 					{#each filteredCitizens as citizen (citizen.id)}
-						<button class="citizen-row" onclick={() => viewProfile(citizen.cid)}>
+						<button class="citizen-row" {...tabService.recordLink("Citizens", String(citizen.cid), () => viewProfile(String(citizen.cid)))}>
 							<div class="citizen-avatar">
 								{#if citizen.image}
 									<img src={citizen.image} alt="" />

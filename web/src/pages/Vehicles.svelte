@@ -1,15 +1,5 @@
-<script lang="ts">
-	import { onMount } from "svelte";
-	import { fetchNui } from "../utils/fetchNui";
-	import { isEnvBrowser } from "../utils/misc";
-	import { NUI_EVENTS } from "../constants/nuiEvents";
-	import { globalNotifications } from "../services/notificationService.svelte";
-	import { openReportInEditor } from "../stores/reportsStore";
-	import type { createTabService } from "../services/tabService.svelte";
-	import Pagination from "../components/Pagination.svelte";
-
-	let { tabService }: { tabService: ReturnType<typeof createTabService> } = $props();
-
+<script module lang="ts">
+	import type { TabInstance } from "../interfaces/IMDT";
 	interface Vehicle {
 		id: number;
 		model: string;
@@ -26,6 +16,29 @@
 		core_state?: number;
 	}
 
+	interface VehicleListState {
+		rows?: Vehicle[];
+		search: string;
+		status: string;
+		page: number;
+		perPage: number;
+	}
+
+	const vehicleLists = new WeakMap<TabInstance, VehicleListState>();
+</script>
+
+<script lang="ts">
+	import { onDestroy, onMount } from "svelte";
+	import { fetchNui } from "../utils/fetchNui";
+	import { isEnvBrowser } from "../utils/misc";
+	import { NUI_EVENTS } from "../constants/nuiEvents";
+	import { globalNotifications } from "../services/notificationService.svelte";
+	import { openReportInEditor } from "../stores/reportsStore";
+	import type { createTabService } from "../services/tabService.svelte";
+	import Pagination from "../components/Pagination.svelte";
+
+	let { tabService }: { tabService: ReturnType<typeof createTabService> } = $props();
+
 	interface VehicleDetails extends Vehicle {
 		brand?: string;
 		information?: string;
@@ -41,12 +54,17 @@
 		}>;
 	}
 
-	let vehicleList: Vehicle[] = $state([]);
-	let searchQuery = $state("");
+	const tab = tabService.getActiveInstance();
+	const savedList = tab && vehicleLists.get(tab);
+	let vehicleList: Vehicle[] = $state(savedList?.rows ?? []);
+	let listLoaded = savedList?.rows !== undefined;
+	let searchQuery = $state(savedList?.search ?? "");
 	let loading = $state(false);
 	let selectedVehicle: VehicleDetails | null = $state(null);
-	let vehicleDetailLoading = $state(false);
+	const initialPlate = tabService.getActiveTextRecordId("Vehicles");
+	let vehicleDetailLoading = $state(initialPlate !== undefined);
 	let vehicleDetailError = $state<string | null>(null);
+	let detailRequest = 0;
 	let vehicleSaving = $state(false);
 	let vehicleForm = $state({
 		points: 0,
@@ -57,10 +75,10 @@
 	let linkedReports: Array<{ id: number; title: string; type: string; datecreated: string; authorplaintext: string }> = $state([]);
 	let linkedReportsLoading = $state(false);
 
-	let statusFilter = $state("all");
+	let statusFilter = $state(savedList?.status ?? "all");
 
-	let vehiclePage = $state(1);
-	let vehiclePerPage = $state(25);
+	let vehiclePage = $state(savedList?.page ?? 1);
+	let vehiclePerPage = $state(savedList?.perPage ?? 25);
 
 	let allFilteredVehicles = $derived.by(() => {
 		let list = vehicleList;
@@ -94,12 +112,6 @@
 		return allFilteredVehicles.slice(start, start + vehiclePerPage);
 	});
 
-	// Reset page on search
-	$effect(() => {
-		searchQuery;
-		vehiclePage = 1;
-	});
-
 	function getFlagClass(flag: string): string {
 		switch (flag) {
 			case "Stolen": return "pill pill-red";
@@ -124,6 +136,7 @@
 	}
 
 	async function viewVehicle(plate: string) {
+		const request = ++detailRequest;
 		vehicleDetailError = null;
 		vehicleDetailLoading = true;
 		selectedVehicle = null;
@@ -152,6 +165,7 @@
 
 		try {
 			const response = await fetchNui(NUI_EVENTS.VEHICLE.GET_VEHICLE, { plate });
+			if (request !== detailRequest) return;
 			if (response?.vehicle) {
 				selectedVehicle = response.vehicle;
 				vehicleForm.points = response.vehicle.points ?? 0;
@@ -161,10 +175,11 @@
 				vehicleDetailError = response?.message || "Failed to load vehicle";
 			}
 		} catch (error) {
+			if (request !== detailRequest) return;
 			globalNotifications.error("Failed to load vehicle");
 			vehicleDetailError = "Failed to load vehicle";
 		} finally {
-			vehicleDetailLoading = false;
+			if (request === detailRequest) vehicleDetailLoading = false;
 		}
 
 		// Load linked reports
@@ -176,11 +191,11 @@
 					{ plate: selectedVehicle!.plate },
 					{ success: true, reports: [] },
 				);
-				linkedReports = reportsResponse?.reports || [];
+				if (request === detailRequest) linkedReports = reportsResponse?.reports || [];
 			} catch {
-				linkedReports = [];
+				if (request === detailRequest) linkedReports = [];
 			}
-			linkedReportsLoading = false;
+			if (request === detailRequest) linkedReportsLoading = false;
 		}
 	}
 
@@ -194,11 +209,14 @@
 	}
 
 	function closeVehicle() {
+		detailRequest++;
+		tabService.clearActiveRecord("Vehicles");
 		selectedVehicle = null;
 		vehicleDetailError = null;
 		vehicleDetailLoading = false;
 		vehicleSaving = false;
 		linkedReports = [];
+		linkedReportsLoading = false;
 	}
 
 	async function saveVehicle() {
@@ -233,7 +251,9 @@
 	}
 
 	onMount(async () => {
-		if (isEnvBrowser()) {
+		const preview = isEnvBrowser();
+		if (initialPlate && !preview) void viewVehicle(initialPlate);
+		if (!listLoaded && preview) {
 			vehicleList = [
 				{ id: 1, model: 'sultan', label: 'Karin Sultan', plate: 'ABC 123', owner: 'Marcus Johnson', class: 'Sports', type: 'car', flags: ['Stolen'], status: 'stolen', points: 3 },
 				{ id: 2, model: 'adder', label: 'Truffade Adder', plate: 'XYZ 789', owner: 'Sarah Williams', class: 'Super', type: 'car', flags: [], status: 'valid', points: 0 },
@@ -241,18 +261,22 @@
 				{ id: 4, model: 'zentorno', label: 'Pegassi Zentorno', plate: 'SPD 001', owner: 'LSPD Fleet', class: 'Super', type: 'car', flags: [], status: 'valid', points: 0 },
 				{ id: 5, model: 'sanchez', label: 'Sanchez', plate: 'DRT 321', owner: 'James Miller', class: 'Off-Road', type: 'bike', flags: ['Active Warrant'], status: 'impounded', points: 6 },
 			];
-			loading = false;
-		} else {
-			loading = true;
-			try {
-				const response = await fetchNui(NUI_EVENTS.VEHICLE.GET_VEHICLES);
-				vehicleList = Array.isArray(response.vehicles) ? response.vehicles : [];
-			} catch (error) {
-				globalNotifications.error("Failed to load vehicles");
-				vehicleList = [];
-			}
-			loading = false;
+			listLoaded = true;
+		} else if (!listLoaded) {
+			await refreshVehicles();
 		}
+		if (initialPlate && preview) await viewVehicle(initialPlate);
+	});
+
+	onDestroy(() => {
+		if (!tab) return;
+		vehicleLists.set(tab, {
+			rows: listLoaded ? $state.snapshot(vehicleList) : undefined,
+			search: searchQuery,
+			status: statusFilter,
+			page: vehiclePage,
+			perPage: vehiclePerPage,
+		});
 	});
 
 	async function refreshVehicles() {
@@ -261,8 +285,10 @@
 		try {
 			const response = await fetchNui(NUI_EVENTS.VEHICLE.GET_VEHICLES);
 			vehicleList = Array.isArray(response.vehicles) ? response.vehicles : [];
+			listLoaded = true;
 		} catch (error) {
 			globalNotifications.error("Failed to load vehicles");
+			listLoaded = false;
 			vehicleList = [];
 		}
 		loading = false;
@@ -273,7 +299,7 @@
 	<!-- Vehicle Detail View -->
 	<div class="vehicles-page">
 		<div class="topbar">
-			<button class="back-btn" onclick={closeVehicle}>
+			<button class="back-btn" onclick={closeVehicle} oncontextmenu={(event) => tabService.openInNewTab(event, "Vehicles")}>
 				<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><polyline points="12 19 5 12 12 5"/></svg>
 				Back
 			</button>
@@ -406,7 +432,7 @@
 										<span class="lr-title">{lr.title}</span>
 										<span class="lr-meta">{lr.type} &middot; {lr.authorplaintext} &middot; {lr.datecreated}</span>
 									</div>
-									<button class="lr-view-btn" onclick={() => goToReport(lr.id)}>View</button>
+									<button class="lr-view-btn" onclick={() => goToReport(lr.id)} oncontextmenu={(event) => tabService.openInNewTab(event, "Reports", String(lr.id))}>View</button>
 								</div>
 							{/each}
 						</div>
@@ -423,7 +449,7 @@
 		<div class="topbar">
 			<div class="search-box">
 				<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-				<input type="text" bind:value={searchQuery} placeholder="Search vehicles by owner, plate, class..." />
+				<input type="text" bind:value={searchQuery} oninput={() => (vehiclePage = 1)} placeholder="Search vehicles by owner, plate, class..." />
 			</div>
 			<button class="refresh-btn" onclick={refreshVehicles} disabled={loading}>
 				{loading ? "Loading..." : "Refresh"}
@@ -455,7 +481,7 @@
 					<div class="empty-state">{searchQuery ? "No vehicles match your search." : "No vehicles found."}</div>
 				{:else}
 					{#each filteredVehicles as vehicle}
-						<button class="vehicle-row" onclick={() => viewVehicle(vehicle.plate)}>
+						<button class="vehicle-row" {...tabService.recordLink("Vehicles", vehicle.plate, () => viewVehicle(vehicle.plate))}>
 							<span class="col-name">{vehicle.label}</span>
 							<span class="col-plate mono">{vehicle.plate}</span>
 							<span class="col-owner">{vehicle.owner}</span>

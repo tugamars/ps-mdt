@@ -1,10 +1,14 @@
 <script lang="ts">
+	import RecordLoading from "../components/RecordLoading.svelte";
 	import { onMount } from "svelte";
 	import { fetchNui } from "../utils/fetchNui";
 	import { isEnvBrowser } from "../utils/misc";
 	import { NUI_EVENTS } from "../constants/nuiEvents";
 	import { globalNotifications } from "../services/notificationService.svelte";
 	import Pagination from "../components/Pagination.svelte";
+	import type { TabService } from "../services/tabService.svelte";
+
+	let { tabService }: { tabService: TabService } = $props();
 
 	interface Weapon {
 		id: number;
@@ -107,11 +111,19 @@
 	}
 
 	function closeWeapon() {
+		tabService.clearActiveRecord("Weapons");
 		selectedWeapon = null;
 		weaponHistory = [];
 	}
 
-	onMount(async () => {
+	const recordId = tabService.getActiveRecordId("Weapons");
+	let restoringRecord = $state(recordId !== undefined);
+
+	onMount(() => {
+		void initializePage().finally(() => { restoringRecord = false; });
+	});
+
+	async function initializePage() {
 		if (isEnvBrowser()) {
 			weapons = [
 				{ id: 1, serial: 'WPN-48291', scratched: false, owner: 'Marcus Johnson', information: 'Registered service weapon', weaponClass: 'Pistol', weaponModel: 'WEAPON_PISTOL', name: 'Pistol', image: '', type: 'Handgun', seenIn: 3, flags: [], tint: 'Default' },
@@ -120,6 +132,7 @@
 				{ id: 4, serial: 'WPN-10477', scratched: false, owner: 'David Chen', information: 'Hunting rifle, valid license', weaponClass: 'Rifle', weaponModel: 'WEAPON_MUSKET', name: 'Musket', image: '', type: 'Rifle', seenIn: 2, flags: ['Bolo'], tint: 'Default' },
 			];
 			loading = false;
+			if (recordId !== undefined) await viewWeapon(recordId);
 			return;
 		}
 		loading = true;
@@ -131,7 +144,8 @@
 			weapons = [];
 		}
 		loading = false;
-	});
+		if (recordId !== undefined) await viewWeapon(recordId);
+	}
 
 	async function refreshWeapons() {
 		if (isEnvBrowser()) return;
@@ -147,11 +161,13 @@
 	}
 </script>
 
-{#if selectedWeapon}
+{#if restoringRecord && !selectedWeapon}
+	<RecordLoading />
+{:else if selectedWeapon}
 	<!-- Weapon Detail View -->
 	<div class="weapons-page">
 		<div class="topbar">
-			<button class="back-btn" onclick={closeWeapon}>
+			<button class="back-btn" onclick={closeWeapon} oncontextmenu={(event) => tabService.openInNewTab(event, "Weapons")}>
 				<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><polyline points="12 19 5 12 12 5"/></svg>
 				Back
 			</button>
@@ -273,7 +289,7 @@
 					<div class="empty-state">{searchQuery ? "No weapons match your search." : "No weapons found."}</div>
 				{:else}
 					{#each filteredWeapons as weapon}
-						<button class="weapon-row" onclick={() => viewWeapon(weapon.id)}>
+						<button class="weapon-row" {...tabService.recordLink("Weapons", weapon.id, () => viewWeapon(weapon.id))}>
 							<span class="col-name">
 								{weapon.name}
 								{#if weapon.scratched}<span class="scratched-badge">Scratched</span>{/if}
