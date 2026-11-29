@@ -251,6 +251,7 @@ export const NUI_EVENTS = {
 		SAVE_COLOR_CONFIG: "saveColorConfig",
 	},
 	IA: {
+		GET_IA_DEPARTMENTS: "getIADepartments",
 		GET_IA_COMPLAINTS: "getIAComplaints",
 		GET_IA_COMPLAINT: "getIAComplaint",
 		GET_IA_HISTORY_FOR_OFFICER: "getIAHistoryForOfficer",

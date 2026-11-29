@@ -1,9 +1,16 @@
 <script lang="ts">
     import { GetParentResourceName } from "../utils/fivem";
 
+    import { fetchNui } from "../utils/fetchNui";
+    import { NUI_EVENTS } from "../constants/nuiEvents";
+
     let { show = false, onClose = () => {} }: { show: boolean; onClose: () => void } = $props();
 
     // Form fields
+    let departments = $state<{ name: string; label: string }[]>([]);
+    let department = $state("");
+    let phone = $state("");
+    let loadingDepartments = $state(false);
     let officerName = $state("");
     let officerBadge = $state("");
     let category = $state("other");
@@ -29,7 +36,22 @@
         { value: "other", label: "Other" },
     ];
 
+    $effect(() => {
+        if (!show) return;
+        let active = true;
+        loadingDepartments = true;
+        departments = [];
+        fetchNui<typeof departments>(NUI_EVENTS.IA.GET_IA_DEPARTMENTS, {}, [])
+            .then((result) => {
+                if (active && Array.isArray(result)) departments = result;
+            })
+            .catch(() => {})
+            .finally(() => { if (active) loadingDepartments = false; });
+        return () => { active = false; };
+    });
+
     let isFormValid = $derived(
+        department !== "" && /[0-9]/.test(phone) && /^\+?[0-9 ().-]+$/.test(phone.trim()) &&
         officerName.trim() !== "" && category !== "" && description.trim() !== ""
     );
 
@@ -46,6 +68,8 @@
     }
 
     function resetForm() {
+        department = "";
+        phone = "";
         officerName = "";
         officerBadge = "";
         category = "other";
@@ -79,6 +103,8 @@
         errorMessage = "";
 
         const data = {
+            department,
+            complainantPhone: phone.trim(),
             officerName: officerName.trim(),
             officerBadge: officerBadge.trim(),
             category,
@@ -102,7 +128,11 @@
             }
 
             const result = await resp.json();
-            complaintNumber = result?.complaintNumber || "IA-2026-UNKNOWN";
+            if (!result?.success || !result.complaintNumber) {
+                errorMessage = result?.error || result?.message || "Failed to submit complaint. Please try again.";
+                return;
+            }
+            complaintNumber = result.complaintNumber;
             submitted = true;
 
             // Auto-close after 3 seconds
@@ -144,6 +174,22 @@
             {/if}
 
             <form class="complaint-form" onsubmit={(e) => { e.preventDefault(); handleSubmit(); }}>
+                <div class="contact-row">
+                    <div class="form-group">
+                        <label class="form-label" for="complaintDepartment">Department <span class="required">*</span></label>
+                        <select id="complaintDepartment" class="form-input form-select" bind:value={department} required>
+                            <option value="" disabled>{loadingDepartments ? "Loading departments..." : departments.length ? "Select department" : "No departments available"}</option>
+                            {#each departments as job (job.name)}
+                                <option value={job.name}>{job.label}</option>
+                            {/each}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="complaintPhone">Contact phone <span class="required">*</span></label>
+                        <input id="complaintPhone" type="tel" class="form-input" bind:value={phone} maxlength="20" required />
+                    </div>
+                </div>
+
                 <!-- Officer Name -->
                 <div class="form-group">
                     <label class="form-label" for="officerName">Officer Name <span class="required">*</span></label>
@@ -208,7 +254,7 @@
                     <textarea
                         id="description"
                         class="form-input form-textarea"
-                        rows="5"
+                        rows="3"
                         placeholder="Describe the incident in detail..."
                         bind:value={description}
                         required
@@ -294,7 +340,7 @@
         width: 100%;
         max-height: 85vh;
         overflow-y: auto;
-        padding: 28px 32px;
+        padding: 16px 20px;
         box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
         position: relative;
     }
@@ -353,7 +399,13 @@
     .complaint-form {
         display: flex;
         flex-direction: column;
-        gap: 16px;
+        gap: 9px;
+    }
+
+    .contact-row {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
     }
 
     .form-group {
@@ -376,7 +428,7 @@
         background: rgba(255, 255, 255, 0.06);
         border: 1px solid rgba(255, 255, 255, 0.12);
         border-radius: 6px;
-        padding: 10px 12px;
+        padding: 6px 8px;
         color: rgba(255, 255, 255, 0.87);
         font-size: 14px;
         font-family: inherit;

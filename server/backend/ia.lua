@@ -1,5 +1,33 @@
 local resourceName = tostring(GetCurrentResourceName())
 
+local function getDepartment(source, permission)
+    if not CheckAuth(source) or not CheckPermission(source, permission) then return nil end
+    local _, policeJobType = GetPoliceJobs()
+    if ps.getJobType(source) ~= policeJobType then return nil end
+    return ps.getJobName(source)
+end
+
+local function isLEODepartment(name)
+    if type(name) ~= 'string' or #name > 64 then return false end
+    local job = (ps.getJobTable() or {})[name]
+    local _, policeJobType = GetPoliceJobs()
+    return job and job.type == policeJobType
+end
+
+ps.registerCallback(resourceName .. ':server:getIADepartments', function(source)
+    if not ps.getIdentifier(source) then return {} end
+
+    local departments = {}
+    local _, policeJobType = GetPoliceJobs()
+    for name, job in pairs(ps.getJobTable() or {}) do
+        if job.type == policeJobType and #name <= 64 then
+            departments[#departments + 1] = { name = name, label = job.label or name }
+        end
+    end
+    table.sort(departments, function(a, b) return a.label < b.label end)
+    return departments
+end)
+
 local function buildComplaintNumber(id)
     local year = os.date('%Y')
     return ('IA-%s-%05d'):format(year, id)
@@ -8,7 +36,15 @@ end
 -- Submit a complaint (NO CheckAuth -- civilians can submit)
 ps.registerCallback(resourceName .. ':server:submitComplaint', function(source, data)
     local src = source
-    data = data or {}
+    if type(data) ~= 'table' or not isLEODepartment(data.department) then
+        return { success = false, error = 'Select a law enforcement department' }
+    end
+
+    local phone = data.complainantPhone or data.complainant_phone
+    phone = type(phone) == 'string' and phone:match('^%s*(.-)%s*$') or ''
+    if #phone > 20 or not phone:find('%d') or not phone:match('^%+?[%d%s().%-]+$') then
+        return { success = false, error = 'Enter a valid contact phone number' }
+    end
 
     local citizenid = ps.getIdentifier(src)
     if not citizenid then
@@ -40,20 +76,21 @@ ps.registerCallback(resourceName .. ':server:submitComplaint', function(source, 
 
     local officerName = data.officerName or data.officer_name or ''
     local officerBadge = data.officerBadge or data.officer_badge or ''
-    local incidentDate = data.incidentDate or data.incident_date or nil
+    local incidentDate = data.incidentDate or data.incident_date or ''
     local incidentLocation = data.incidentLocation or data.incident_location or ''
 
     local complaintId = MySQL.insert.await([[
         INSERT INTO mdt_ia_complaints
         (complaint_number, complainant_citizenid, complainant_name, complainant_phone, officer_name, officer_badge,
-         category, description, incident_date, incident_location, witnesses, evidence, status)
-        VALUES ('', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')
+         department, category, description, incident_date, incident_location, witnesses, evidence, status)
+        VALUES (LEFT(REPLACE(UUID(), '-', ''), 20), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')
     ]], {
         citizenid,
         complainantName,
-        data.complainantPhone or data.complainant_phone or nil,
+        phone,
         officerName,
         officerBadge,
+        data.department,
         data.category or 'other',
         data.description or '',
         incidentDate,
@@ -78,28 +115,23 @@ end)
 -- Get paginated list of IA complaints
 ps.registerCallback(resourceName .. ':server:getIAComplaints', function(source, pageNum, filters)
     local src = source
-    filters = filters or {}
-    print(('[ps-mdt] getIAComplaints called | page=%s | status=[%s] | search=[%s]'):format(
-        tostring(pageNum), tostring(filters.status), tostring(filters.search)))
+    local department = getDepartment(src, 'ia_view')
+    if not department then return { complaints = {}, hasMore = false } end
 
-    if not CheckAuth(src) then
-        print('[ps-mdt] getIAComplaints: CheckAuth FAILED for source ' .. tostring(src))
-        return { complaints = {}, hasMore = false }
-    end
-
-    local page = tonumber(pageNum) or 1
+    filters = type(filters) == 'table' and filters or {}
+    local page = math.max(1, math.floor(tonumber(pageNum) or 1))
     local limit = Config.Pagination and Config.Pagination.Cases or 20
     local offset = (page - 1) * limit
 
-    local clauses = {}
-    local values = {}
+    local clauses = { 'department = ?' }
+    local values = { department }
 
-    if filters.status and filters.status ~= '' then
+    if type(filters.status) == 'string' and filters.status ~= '' then
         clauses[#clauses + 1] = 'status = ?'
         values[#values + 1] = filters.status
     end
 
-    if filters.search and filters.search ~= '' then
+    if type(filters.search) == 'string' and filters.search ~= '' then
         clauses[#clauses + 1] = '(officer_name LIKE ? OR complainant_name LIKE ? OR complaint_number LIKE ?)'
         local searchTerm = '%' .. filters.search .. '%'
         values[#values + 1] = searchTerm
@@ -107,20 +139,17 @@ ps.registerCallback(resourceName .. ':server:getIAComplaints', function(source, 
         values[#values + 1] = searchTerm
     end
 
-    local whereClause = ''
-    if #clauses > 0 then
-        whereClause = 'WHERE ' .. table.concat(clauses, ' AND ')
-    end
+    local whereClause = 'WHERE ' .. table.concat(clauses, ' AND ')
 
-    values[#values + 1] = limit
+    values[#values + 1] = limit + 1
     values[#values + 1] = offset
 
     local query = ([[
-        SELECT id, complaint_number, complainant_name, officer_name, officer_badge,
+        SELECT id, complaint_number, complainant_name, officer_name, officer_badge, officer_citizenid, department,
                category, status, assigned_to_name, created_at
         FROM mdt_ia_complaints
         %s
-        ORDER BY created_at DESC
+        ORDER BY created_at DESC, id DESC
         LIMIT ? OFFSET ?
     ]]):format(whereClause)
 
@@ -131,37 +160,24 @@ ps.registerCallback(resourceName .. ':server:getIAComplaints', function(source, 
         return { complaints = {}, hasMore = false }
     end
 
-    print(('[ps-mdt] getIAComplaints: query OK, returned %d rows | whereClause=[%s]'):format(
-        rows and #rows or 0, whereClause))
-
-    -- Debug: dump all rows if empty but table has data
-    if rows and #rows == 0 then
-        local chk, all = pcall(MySQL.query.await, 'SELECT id, status, complaint_number FROM mdt_ia_complaints LIMIT 10')
-        if chk and all then
-            print(('[ps-mdt] getIAComplaints: table has %d rows total'):format(#all))
-            for _, r in ipairs(all) do
-                print(('[ps-mdt]   -> id=%s status=[%s] number=[%s]'):format(tostring(r.id), tostring(r.status), tostring(r.complaint_number)))
-            end
-        end
-    end
-
-    return {
-        complaints = rows or {},
-        hasMore = rows and #rows >= limit or false
-    }
+    rows = rows or {}
+    local hasMore = #rows > limit
+    if hasMore then rows[#rows] = nil end
+    return { complaints = rows, hasMore = hasMore }
 end)
 
 -- Get single IA complaint with notes
 ps.registerCallback(resourceName .. ':server:getIAComplaint', function(source, data)
     local src = source
-    if not CheckAuth(src) then return { success = false, error = 'Unauthorized' } end
+    local department = getDepartment(src, 'ia_view')
+    if not department then return { success = false, error = 'Unauthorized' } end
 
     local complaintId = tonumber(data)
     if not complaintId then
         return { success = false, error = 'Invalid complaint id' }
     end
 
-    local complaint = MySQL.single.await('SELECT * FROM mdt_ia_complaints WHERE id = ?', { complaintId })
+    local complaint = MySQL.single.await('SELECT * FROM mdt_ia_complaints WHERE id = ? AND department = ?', { complaintId, department })
     if not complaint then
         return { success = false, error = 'Complaint not found' }
     end
@@ -169,9 +185,11 @@ ps.registerCallback(resourceName .. ':server:getIAComplaint', function(source, d
     local nOk, notes = pcall(MySQL.query.await, [[
         SELECT id, complaint_id, content, author_citizenid, author_name, created_at
         FROM mdt_ia_notes
-        WHERE complaint_id = ?
+        WHERE complaint_id = ? AND EXISTS (
+            SELECT 1 FROM mdt_ia_complaints WHERE id = ? AND department = ?
+        )
         ORDER BY created_at DESC
-    ]], { complaintId })
+    ]], { complaintId, complaintId, department })
 
     return {
         success = true,
@@ -182,20 +200,20 @@ ps.registerCallback(resourceName .. ':server:getIAComplaint', function(source, d
     }
 end)
 
--- Get IA complaints against a specific officer (by name match)
-ps.registerCallback(resourceName .. ':server:getIAHistoryForOfficer', function(source, officerName)
+-- Get department complaint history for a linked officer
+ps.registerCallback(resourceName .. ':server:getIAHistoryForOfficer', function(source, officerCitizenId)
     local src = source
-    if not CheckAuth(src) then return {} end
-
-    if not officerName or officerName == '' then return {} end
+    local department = getDepartment(src, 'ia_view')
+    if not department then return {} end
+    if type(officerCitizenId) ~= 'string' or not officerCitizenId:find('%S') then return {} end
 
     local ok, rows = pcall(MySQL.query.await, [[
         SELECT id, complaint_number, category, status, created_at
         FROM mdt_ia_complaints
-        WHERE officer_name LIKE ?
-        ORDER BY created_at DESC
+        WHERE department = ? AND officer_citizenid = ?
+        ORDER BY created_at DESC, id DESC
         LIMIT 50
-    ]], { '%' .. officerName .. '%' })
+    ]], { department, officerCitizenId })
 
     if not ok then return {} end
     return rows or {}
@@ -204,30 +222,73 @@ end)
 -- Update IA complaint details (officer, badge, date, location)
 ps.registerCallback(resourceName .. ':server:updateIAComplaintInfo', function(source, complaintId, updates)
     local src = source
-    if not CheckAuth(src) then return { success = false, error = 'Unauthorized' } end
+    local department = getDepartment(src, 'ia_manage')
+    if not department then return { success = false, error = 'Unauthorized' } end
 
     complaintId = tonumber(complaintId)
-    updates = updates or {}
-    if not complaintId then
+    if not complaintId or type(updates) ~= 'table' then
         return { success = false, error = 'Invalid complaint id' }
     end
 
     local sets = {}
     local vals = {}
 
-    if updates.officer_name ~= nil then
+    local destination = updates.department
+    local transferred = destination ~= nil and destination ~= department
+    if transferred then
+        if updates.confirmDepartment ~= destination or not isLEODepartment(destination) then
+            return { success = false, error = 'Confirm a valid destination department' }
+        end
+        sets[#sets + 1] = 'department = ?'
+        vals[#vals + 1] = destination
+    end
+
+    local officerCitizenId = updates.officer_citizenid
+    if officerCitizenId ~= nil then
+        if type(officerCitizenId) ~= 'string' or #officerCitizenId > 50 or not officerCitizenId:find('%S') then
+            return { success = false, error = 'Invalid officer citizen ID' }
+        end
+
+        local _, policeJobType = GetPoliceJobs()
+        local officer = MySQL.single.await([[
+            SELECT e.citizen_id, e.citizen_name, e.metadata
+            FROM bs_employees e
+            INNER JOIN bs_businesses b ON b.id = e.business_id
+            WHERE e.citizen_id = ? AND b.type = ?
+            ORDER BY b.id
+            LIMIT 1
+        ]], { officerCitizenId, policeJobType })
+        if not officer then
+            return { success = false, error = 'Officer could not be verified on the law enforcement roster' }
+        end
+
+        local metadata = officer.metadata
+        if type(metadata) == 'string' then
+            local ok, decoded = pcall(json.decode, metadata)
+            metadata = ok and decoded or nil
+        end
+        if type(metadata) ~= 'table' then metadata = {} end
+        sets[#sets + 1] = 'officer_citizenid = ?'
+        vals[#vals + 1] = officer.citizen_id
         sets[#sets + 1] = 'officer_name = ?'
-        vals[#vals + 1] = updates.officer_name
-    end
-    if updates.officer_badge ~= nil then
+        vals[#vals + 1] = officer.citizen_name
         sets[#sets + 1] = 'officer_badge = ?'
-        vals[#vals + 1] = updates.officer_badge
+        vals[#vals + 1] = tostring(metadata.badge_number or metadata.callsign or '')
+    else
+        if type(updates.officer_name) == 'string' then
+            sets[#sets + 1] = 'officer_name = IF(officer_citizenid IS NULL, ?, officer_name)'
+            vals[#vals + 1] = updates.officer_name
+        end
+        if type(updates.officer_badge) == 'string' then
+            sets[#sets + 1] = 'officer_badge = IF(officer_citizenid IS NULL, ?, officer_badge)'
+            vals[#vals + 1] = updates.officer_badge
+        end
     end
-    if updates.incident_date ~= nil then
+    if type(updates.incident_date) == 'string' then
         sets[#sets + 1] = 'incident_date = ?'
         vals[#vals + 1] = updates.incident_date
     end
-    if updates.incident_location ~= nil then
+    if type(updates.incident_location) == 'string' then
         sets[#sets + 1] = 'incident_location = ?'
         vals[#vals + 1] = updates.incident_location
     end
@@ -237,21 +298,31 @@ ps.registerCallback(resourceName .. ':server:updateIAComplaintInfo', function(so
     end
 
     vals[#vals + 1] = complaintId
-    MySQL.update.await('UPDATE mdt_ia_complaints SET ' .. table.concat(sets, ', ') .. ' WHERE id = ?', vals)
-    return { success = true }
+    vals[#vals + 1] = department
+    local changed = MySQL.update.await(
+        'UPDATE mdt_ia_complaints SET ' .. table.concat(sets, ', ') .. ' WHERE id = ? AND department = ?', vals)
+    if changed == 0 then
+        local exists = MySQL.scalar.await(
+            'SELECT 1 FROM mdt_ia_complaints WHERE id = ? AND department = ?', { complaintId, department })
+        if not exists then
+            return { success = false, error = 'Complaint unavailable in your department' }
+        end
+    end
+    return { success = true, transferred = transferred }
 end)
 
 -- Update IA complaint status
 ps.registerCallback(resourceName .. ':server:updateIAStatus', function(source, complaintId, status)
     local src = source
-    if not CheckAuth(src) then return { success = false, error = 'Unauthorized' } end
+    local department = getDepartment(src, 'ia_manage')
+    if not department then return { success = false, error = 'Unauthorized' } end
 
     complaintId = tonumber(complaintId)
     if not complaintId or not status then
         return { success = false, error = 'Invalid complaint id or status' }
     end
 
-    local ok, err = pcall(MySQL.update.await, 'UPDATE mdt_ia_complaints SET status = ? WHERE id = ?', { status, complaintId })
+    local ok, err = pcall(MySQL.update.await, 'UPDATE mdt_ia_complaints SET status = ? WHERE id = ? AND department = ?', { status, complaintId, department })
     if not ok then
         ps.warn('[updateIAStatus] Failed: ' .. tostring(err))
         return { success = false, error = 'Failed to update status: ' .. tostring(err) }
@@ -263,7 +334,8 @@ end)
 -- Assign an investigator to an IA complaint (or unassign with '__unassign__')
 ps.registerCallback(resourceName .. ':server:assignIAComplaint', function(source, complaintId, assigneeCitizenId)
     local src = source
-    if not CheckAuth(src) then return { success = false, error = 'Unauthorized' } end
+    local department = getDepartment(src, 'ia_manage')
+    if not department then return { success = false, error = 'Unauthorized' } end
 
     complaintId = tonumber(complaintId)
     if not complaintId or not assigneeCitizenId then
@@ -272,17 +344,18 @@ ps.registerCallback(resourceName .. ':server:assignIAComplaint', function(source
 
     -- Handle unassign
     if assigneeCitizenId == '__unassign__' then
-        MySQL.update.await('UPDATE mdt_ia_complaints SET assigned_to = NULL, assigned_to_name = NULL WHERE id = ?', { complaintId })
+        MySQL.update.await('UPDATE mdt_ia_complaints SET assigned_to = NULL, assigned_to_name = NULL WHERE id = ? AND department = ?', { complaintId, department })
         return { success = true }
     end
 
     local profile = MySQL.single.await('SELECT fullname FROM mdt_profiles WHERE citizenid = ?', { assigneeCitizenId })
     local assigneeName = profile and profile.fullname or 'Unknown'
 
-    MySQL.update.await('UPDATE mdt_ia_complaints SET assigned_to = ?, assigned_to_name = ? WHERE id = ?', {
+    MySQL.update.await('UPDATE mdt_ia_complaints SET assigned_to = ?, assigned_to_name = ? WHERE id = ? AND department = ?', {
         assigneeCitizenId,
         assigneeName,
-        complaintId
+        complaintId,
+        department
     })
 
     return { success = true }
@@ -291,7 +364,8 @@ end)
 -- Add a note to an IA complaint
 ps.registerCallback(resourceName .. ':server:addIANote', function(source, complaintId, content)
     local src = source
-    if not CheckAuth(src) then return { success = false, error = 'Unauthorized' } end
+    local department = getDepartment(src, 'ia_manage')
+    if not department then return { success = false, error = 'Unauthorized' } end
 
     complaintId = tonumber(complaintId)
     if not complaintId or not content or content == '' then
@@ -304,8 +378,8 @@ ps.registerCallback(resourceName .. ':server:addIANote', function(source, compla
 
     MySQL.insert.await([[
         INSERT INTO mdt_ia_notes (complaint_id, content, author_citizenid, author_name)
-        VALUES (?, ?, ?, ?)
-    ]], { complaintId, content, citizenId, authorName })
+        SELECT id, ?, ?, ? FROM mdt_ia_complaints WHERE id = ? AND department = ?
+    ]], { content, citizenId, authorName, complaintId, department })
 
     return { success = true }
 end)
@@ -313,7 +387,8 @@ end)
 -- Delete a note from an IA complaint
 ps.registerCallback(resourceName .. ':server:deleteIANote', function(source, noteId, complaintId)
     local src = source
-    if not CheckAuth(src) then return { success = false, error = 'Unauthorized' } end
+    local department = getDepartment(src, 'ia_manage')
+    if not department then return { success = false, error = 'Unauthorized' } end
 
     noteId = tonumber(noteId)
     complaintId = tonumber(complaintId)
@@ -321,6 +396,6 @@ ps.registerCallback(resourceName .. ':server:deleteIANote', function(source, not
         return { success = false, error = 'Invalid note or complaint' }
     end
 
-    MySQL.query.await('DELETE FROM mdt_ia_notes WHERE id = ? AND complaint_id = ?', { noteId, complaintId })
+    MySQL.query.await('DELETE FROM mdt_ia_notes WHERE id = ? AND complaint_id IN (SELECT id FROM mdt_ia_complaints WHERE id = ? AND department = ?)', { noteId, complaintId, department })
     return { success = true }
 end)

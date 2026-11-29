@@ -5,6 +5,10 @@ local function OpenComplaintForm()
     SetNuiFocus(true, true)
 end
 
+RegisterNUICallback('getIADepartments', function(_, cb)
+    cb(ps.callback(resourceName .. ':server:getIADepartments') or {})
+end)
+
 -- /complaint command
 RegisterCommand('complaint', function()
     OpenComplaintForm()
@@ -63,11 +67,11 @@ end)
 
 RegisterNUICallback('getIAHistoryForOfficer', function(data, cb)
     if not MDTOpen then cb({}) return end
-    if not data or not data.officerName or data.officerName == '' then
+    if not data or not data.officerCitizenId or data.officerCitizenId == '' then
         cb({})
         return
     end
-    local result = ps.callback(resourceName .. ':server:getIAHistoryForOfficer', data.officerName)
+    local result = ps.callback(resourceName .. ':server:getIAHistoryForOfficer', data.officerCitizenId)
     cb(result or {})
 end)
 
@@ -78,6 +82,9 @@ RegisterNUICallback('updateIAComplaintInfo', function(data, cb)
         return
     end
     local result = ps.callback(resourceName .. ':server:updateIAComplaintInfo', data.id, {
+        officer_citizenid = data.officer_citizenid,
+        department = data.department,
+        confirmDepartment = data.confirmDepartment,
         officer_name = data.officer_name,
         officer_badge = data.officer_badge,
         incident_date = data.incident_date,
