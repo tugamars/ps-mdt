@@ -569,7 +569,9 @@
 </script>
 
 {#if showOfficerProfile && profileOfficer}
-	<OfficerProfile officer={profileOfficer} {currentCitizenId} onclose={closeOfficerProfile} onmanage={canOpenPanel ? () => openOfficerManagement(profileOfficer!) : undefined} />
+	{#key profileOfficer.citizenid}
+		<OfficerProfile officer={profileOfficer} {currentCitizenId} {authService} onclose={closeOfficerProfile} onmanage={canOpenPanel ? () => openOfficerManagement(profileOfficer!) : undefined} />
+	{/key}
 {:else}
 <div class="roster-page">
 	<div class="topbar">
@@ -766,18 +768,24 @@
 						Certifications
 					</button>
 				{/if}
-				<button class="boss-tab" class:active={bossPanelTab === "ppr"} onclick={() => { bossPanelTab = "ppr"; showFireConfirm = false; loadOfficerPPR(); }}>
-					<span class="material-icons boss-tab-icon">rate_review</span>
-					PPR
-				</button>
-				<button class="boss-tab" class:active={bossPanelTab === "fto"} onclick={() => { bossPanelTab = "fto"; showFireConfirm = false; loadOfficerFTO(); }}>
-					<span class="material-icons boss-tab-icon">school</span>
-					FTO
-				</button>
-				<button class="boss-tab" class:active={bossPanelTab === "ia_history"} onclick={() => { bossPanelTab = "ia_history"; showFireConfirm = false; loadIAHistory(); }}>
-					<span class="material-icons boss-tab-icon">shield</span>
-					IA History
-				</button>
+				{#if authService?.hasPermission("ppr_view")}
+					<button class="boss-tab" class:active={bossPanelTab === "ppr"} onclick={() => { bossPanelTab = "ppr"; showFireConfirm = false; loadOfficerPPR(); }}>
+						<span class="material-icons boss-tab-icon">rate_review</span>
+						PPR
+					</button>
+				{/if}
+				{#if authService?.hasPermission("fto_view")}
+					<button class="boss-tab" class:active={bossPanelTab === "fto"} onclick={() => { bossPanelTab = "fto"; showFireConfirm = false; loadOfficerFTO(); }}>
+						<span class="material-icons boss-tab-icon">school</span>
+						FTO
+					</button>
+				{/if}
+				{#if authService?.hasPermission("ia_view")}
+					<button class="boss-tab" class:active={bossPanelTab === "ia_history"} onclick={() => { bossPanelTab = "ia_history"; showFireConfirm = false; loadIAHistory(); }}>
+						<span class="material-icons boss-tab-icon">shield</span>
+						IA History
+					</button>
+				{/if}
 			</div>
 
 			<div class="boss-body">
@@ -884,7 +892,7 @@
 						{/if}
 					</div>
 
-				{:else if bossPanelTab === "ppr"}
+				{:else if bossPanelTab === "ppr" && authService?.hasPermission("ppr_view")}
 					<div class="boss-section">
 						<label class="boss-label">Performance Reviews</label>
 						<p class="boss-hint">Performance planning and review entries for this officer.</p>
@@ -916,7 +924,7 @@
 						{/if}
 					</div>
 
-				{:else if bossPanelTab === "fto"}
+				{:else if bossPanelTab === "fto" && authService?.hasPermission("fto_view")}
 					<div class="boss-section">
 						<label class="boss-label">Field Training History</label>
 						<p class="boss-hint">FTO training assignments for this officer.</p>
@@ -930,6 +938,7 @@
 						{:else}
 							<div class="ia-history-list">
 								{#each ftoHistory as record}
+									{@const isTrainee = record.trainee_name === `${selectedOfficer?.firstName} ${selectedOfficer?.lastName}`}
 									<div class="ia-history-item">
 										<div class="ia-history-info">
 											<span class="ia-history-number">{record.fto_number}</span>
@@ -937,8 +946,8 @@
 										</div>
 										<div class="ia-history-meta">
 											<span style="flex:1;">
-												{record.trainee_name === selectedOfficer?.name ? 'Trainer' : 'Trainee'}:
-												{record.trainee_name === selectedOfficer?.name ? record.trainer_name : record.trainee_name}
+												{isTrainee ? 'Trainer' : 'Trainee'}:
+												{isTrainee ? record.trainer_name : record.trainee_name}
 											</span>
 											{#if record.phase_name}
 												<span style="color: rgba(255,255,255,0.5); font-size: 9px;">{record.phase_name}</span>
@@ -959,7 +968,7 @@
 						{/if}
 					</div>
 
-				{:else if bossPanelTab === "ia_history"}
+				{:else if bossPanelTab === "ia_history" && authService?.hasPermission("ia_view")}
 					<div class="boss-section">
 						<label class="boss-label">IA Complaint History</label>
 						<p class="boss-hint">Internal affairs complaints involving this officer.</p>
