@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RecordLoading from "../../components/RecordLoading.svelte";
 	import { onMount } from "svelte";
 	import { fetchNui } from "../../utils/fetchNui";
 	import { isEnvBrowser } from "../../utils/misc";
@@ -149,7 +150,14 @@
 		if (mounted && !isEnvBrowser()) loadOrders();
 	});
 
-	onMount(async () => {
+	const recordId = tabService.getActiveRecordId("Court Orders");
+	let restoringRecord = $state(recordId !== undefined);
+
+	onMount(() => {
+		void initializePage().finally(() => { restoringRecord = false; });
+	});
+
+	async function initializePage() {
 		if (isEnvBrowser()) {
 			orders = [
 				{ id: 1, order_number: "CO-2026-00001", type: "restraining_order", title: "Restraining Order - Johnson v. Smith", target_name: "James Smith", target_citizenid: "ABC123", content: "Respondent must maintain a distance of 100 meters from petitioner at all times.", status: "active", effective_date: "2026-03-01T00:00:00Z", expiry_date: "2026-09-01T00:00:00Z", issued_by: "Hon. Patricia Wells", created_at: "2026-03-01T10:00:00Z" },
@@ -158,12 +166,13 @@
 				{ id: 4, order_number: "CO-2026-00004", type: "search_warrant", title: "Search Warrant - 123 Grove St", target_name: "Marcus Johnson", target_citizenid: "JKL012", content: "Authorization to search premises at 123 Grove Street for evidence related to drug trafficking.", status: "expired", effective_date: "2026-02-15T00:00:00Z", expiry_date: "2026-02-22T00:00:00Z", issued_by: "Hon. Robert Kim", created_at: "2026-02-14T16:00:00Z" },
 				{ id: 5, order_number: "CO-2026-00005", type: "arrest_warrant", title: "Arrest Warrant - Lisa Park", target_name: "Lisa Park", target_citizenid: "MNO345", content: "Warrant for arrest on charges of fraud and embezzlement.", status: "revoked", effective_date: "2026-01-20T00:00:00Z", issued_by: "Hon. Patricia Wells", created_at: "2026-01-20T08:00:00Z" },
 			];
-			mounted = true;
-			return;
+		} else {
+			if (recordId !== undefined) statusFilter = "all";
+			await loadOrders();
 		}
-		await loadOrders();
 		mounted = true;
-	});
+		if (recordId !== undefined) await selectOrder(recordId);
+	}
 
 	async function loadOrders() {
 		isLoading = true;
@@ -185,6 +194,7 @@
 	}
 
 	function goBack() {
+		tabService.clearActiveRecord("Court Orders");
 		selectedOrder = null;
 		if (!isEnvBrowser()) loadOrders();
 	}
@@ -243,10 +253,12 @@
 </script>
 
 <div class="page">
-	{#if selectedOrder}
+	{#if restoringRecord && !selectedOrder}
+		<RecordLoading />
+	{:else if selectedOrder}
 		<!-- DETAIL VIEW -->
 		<div class="topbar">
-			<button class="back-btn" onclick={goBack}>
+			<button class="back-btn" onclick={goBack} oncontextmenu={(event) => tabService.openInNewTab(event, "Court Orders")}>
 				<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
 				Back to Orders
 			</button>
@@ -373,7 +385,7 @@
 				</div>
 				<div class="table-body">
 					{#each allFilteredOrders as item}
-						<button class="table-row" onclick={() => selectOrder(item.id)}>
+						<button class="table-row" {...tabService.recordLink("Court Orders", item.id, () => selectOrder(item.id))}>
 							<span class="row-case">{item.order_number}</span>
 							<span><span class="pill {getTypePillClass(item.type)}">{formatLabel(item.type)}</span></span>
 							<span class="row-title">{item.title}</span>

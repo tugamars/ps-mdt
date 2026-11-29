@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RecordLoading from "../../components/RecordLoading.svelte";
 	import { onMount } from "svelte";
 	import { fetchNui } from "../../utils/fetchNui";
 	import { isEnvBrowser } from "../../utils/misc";
@@ -149,7 +150,14 @@
 		if (mounted && !isEnvBrowser()) loadRequests();
 	});
 
-	onMount(async () => {
+	const recordId = tabService.getActiveRecordId("Warrant Review");
+	let restoringRecord = $state(recordId !== undefined);
+
+	onMount(() => {
+		void initializePage().finally(() => { restoringRecord = false; });
+	});
+
+	async function initializePage() {
 		if (isEnvBrowser()) {
 			requests = [
 				{ id: 1, citizen_name: "Marcus Johnson", citizenid: "ABC123", charges: ["Armed Robbery", "Assault with Deadly Weapon"], requesting_officer: "Ofc. Williams", requesting_officer_badge: "1234", linked_report_id: 101, reason: "Suspect fled scene after armed robbery of Fleeca Bank. Multiple witnesses identified suspect.", status: "pending", created_at: "2026-03-20T10:00:00Z" },
@@ -157,12 +165,13 @@
 				{ id: 3, citizen_name: "Tony Ramirez", citizenid: "GHI789", charges: ["Grand Theft Auto"], requesting_officer: "Sgt. Garcia", requesting_officer_badge: "9012", linked_report_id: 103, reason: "Suspect identified via CCTV stealing vehicle from dealership lot.", status: "approved", review_reason: "Sufficient probable cause established.", reviewed_by: "Hon. Patricia Wells", reviewed_at: "2026-03-18T16:00:00Z", created_at: "2026-03-17T08:00:00Z" },
 				{ id: 4, citizen_name: "Lisa Park", citizenid: "JKL012", charges: ["Trespassing"], requesting_officer: "Ofc. Thompson", requesting_officer_badge: "3456", linked_report_id: 104, reason: "Suspect found on restricted property.", status: "denied", review_reason: "Insufficient evidence for warrant. Recommend further investigation.", reviewed_by: "Hon. Robert Kim", reviewed_at: "2026-03-16T11:00:00Z", created_at: "2026-03-15T09:00:00Z" },
 			];
-			mounted = true;
-			return;
+		} else {
+			if (recordId !== undefined) statusFilter = "all";
+			await loadRequests();
 		}
-		await loadRequests();
 		mounted = true;
-	});
+		if (recordId !== undefined) await selectRequest(recordId);
+	}
 
 	async function loadRequests() {
 		isLoading = true;
@@ -188,6 +197,7 @@
 	}
 
 	function goBack() {
+		tabService.clearActiveRecord("Warrant Review");
 		selectedRequest = null;
 		reviewReason = "";
 		if (!isEnvBrowser()) loadRequests();
@@ -224,10 +234,12 @@
 </script>
 
 <div class="page">
-	{#if selectedRequest}
+	{#if restoringRecord && !selectedRequest}
+		<RecordLoading />
+	{:else if selectedRequest}
 		<!-- DETAIL VIEW -->
 		<div class="topbar">
-			<button class="back-btn" onclick={goBack}>
+			<button class="back-btn" onclick={goBack} oncontextmenu={(event) => tabService.openInNewTab(event, "Warrant Review")}>
 				<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
 				Back to Requests
 			</button>
@@ -282,7 +294,7 @@
 							{#if selectedRequest.linked_report_id}
 								<div class="field-group">
 									<span class="field-label">Linked Report</span>
-									<button class="field-value link" type="button" onclick={() => openLinkedReport(selectedRequest.linked_report_id)}>#{selectedRequest.linked_report_id}</button>
+									<button class="field-value link" type="button" onclick={() => { if (selectedRequest) openLinkedReport(selectedRequest.linked_report_id); }} oncontextmenu={(event) => { if (selectedRequest) tabService.openInNewTab(event, "Reports", selectedRequest.linked_report_id); }}>#{selectedRequest.linked_report_id}</button>
 								</div>
 							{/if}
 						</div>
@@ -387,7 +399,7 @@
 				</div>
 				<div class="table-body">
 					{#each allFilteredRequests as item}
-						<button class="table-row" onclick={() => selectRequest(item.id)}>
+						<button class="table-row" {...tabService.recordLink("Warrant Review", item.id, () => selectRequest(item.id))}>
 							<span class="row-title">{item.citizen_name}</span>
 							<span class="row-charges">{item.charges.slice(0, 2).join(", ")}{item.charges.length > 2 ? ` +${item.charges.length - 2}` : ""}</span>
 							<span>{item.officer_name || item.requesting_officer}</span>

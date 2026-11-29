@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RecordLoading from "../../components/RecordLoading.svelte";
 	import { onMount } from "svelte";
 	import { fetchNui } from "../../utils/fetchNui";
 	import { isEnvBrowser } from "../../utils/misc";
@@ -222,7 +223,14 @@
 		if (mounted && !isEnvBrowser()) loadCases();
 	});
 
-	onMount(async () => {
+	const recordId = tabService.getActiveRecordId("Court Cases");
+	let restoringRecord = $state(recordId !== undefined);
+
+	onMount(() => {
+		void initializePage().finally(() => { restoringRecord = false; });
+	});
+
+	async function initializePage() {
 		if (isEnvBrowser()) {
 			cases = [
 				{ id: 1, case_number: "CC-2026-00001", title: "State v. Marcus Johnson", case_type: "criminal", defendant_name: "Marcus Johnson", defendant_citizenid: "ABC123", status: "scheduled", hearing_date: new Date(Date.now() + 7 * 86400000).toISOString(), filed_date: "2026-03-10T10:00:00Z", presiding_judge_name: "Hon. Patricia Wells", prosecutor_name: "ADA Sarah Chen", defense_attorney_name: "James Wright, Esq.", linked_reports: [1, 3], notes: "", created_at: "2026-03-10T10:00:00Z" },
@@ -231,12 +239,12 @@
 				{ id: 4, case_number: "CC-2026-00004", title: "State v. Tony Ramirez", case_type: "criminal", defendant_name: "Tony Ramirez", defendant_citizenid: "GHI789", status: "closed", filed_date: "2026-01-05T08:00:00Z", presiding_judge_name: "Hon. Patricia Wells", prosecutor_name: "ADA Sarah Chen", defense_attorney_name: "Public Defender Office", linked_reports: [12], notes: "Plea deal accepted.", created_at: "2026-01-05T08:00:00Z" },
 				{ id: 5, case_number: "CC-2026-00005", title: "State v. Lisa Park", case_type: "motion", defendant_name: "Lisa Park", defendant_citizenid: "JKL012", status: "dismissed", filed_date: "2026-03-01T11:00:00Z", presiding_judge_name: "Hon. Robert Kim", prosecutor_name: "ADA Mike Torres", defense_attorney_name: "Angela Davis, Esq.", linked_reports: [], notes: "Dismissed for lack of evidence.", created_at: "2026-03-01T11:00:00Z" },
 			];
-			mounted = true;
-			return;
+		} else {
+			await loadCases();
 		}
-		await loadCases();
 		mounted = true;
-	});
+		if (recordId !== undefined) await selectCase(recordId);
+	}
 
 	async function loadCases() {
 		isLoading = true;
@@ -278,6 +286,7 @@
 	}
 
 	function goBack() {
+		tabService.clearActiveRecord("Court Cases");
 		selectedCase = null;
 		if (!isEnvBrowser()) loadCases();
 	}
@@ -333,10 +342,12 @@
 </script>
 
 <div class="page">
-	{#if selectedCase}
+	{#if restoringRecord && !selectedCase}
+		<RecordLoading />
+	{:else if selectedCase}
 		<!-- DETAIL VIEW -->
 		<div class="topbar">
-			<button class="back-btn" onclick={goBack}>
+			<button class="back-btn" onclick={goBack} oncontextmenu={(event) => tabService.openInNewTab(event, "Court Cases")}>
 				<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
 				Back to Cases
 			</button>
@@ -511,7 +522,7 @@
 				</div>
 				<div class="table-body">
 					{#each paginatedCases as item}
-						<button class="table-row" onclick={() => selectCase(item.id)}>
+						<button class="table-row" {...tabService.recordLink("Court Cases", item.id, () => selectCase(item.id))}>
 							<span class="row-case">{item.case_number}</span>
 							<span class="row-title">{item.title}</span>
 							<span>{item.defendant_name}</span>

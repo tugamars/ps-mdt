@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RecordLoading from "../../components/RecordLoading.svelte";
 	import { onMount } from "svelte";
 	import { fetchNui } from "../../utils/fetchNui";
 	import { isEnvBrowser } from "../../utils/misc";
@@ -125,7 +126,14 @@
 		if (mounted && !isEnvBrowser()) loadDocuments();
 	});
 
-	onMount(async () => {
+	const recordId = tabService.getActiveRecordId("Legal Documents");
+	let restoringRecord = $state(recordId !== undefined);
+
+	onMount(() => {
+		void initializePage().finally(() => { restoringRecord = false; });
+	});
+
+	async function initializePage() {
 		if (isEnvBrowser()) {
 			documents = [
 				{ id: 1, title: "Prosecution Brief - State v. Johnson", type: "brief", status: "filed", content: "This brief outlines the prosecution's case against Marcus Johnson for armed robbery...", author_name: "ADA Sarah Chen", author_citizenid: "PROS01", linked_court_case_id: 1, linked_court_case_number: "CC-2026-00001", created_at: "2026-03-12T10:00:00Z" },
@@ -135,12 +143,13 @@
 				{ id: 5, title: "Sentencing Memorandum - Chen", type: "sentencing", status: "draft", content: "The prosecution recommends the following sentence...", author_name: "ADA Sarah Chen", author_citizenid: "PROS01", linked_court_case_id: 2, linked_court_case_number: "CC-2026-00002", created_at: "2026-03-18T16:00:00Z" },
 				{ id: 6, title: "Judicial Opinion on Bail Reform", type: "opinion", status: "draft", content: "This opinion addresses the recent changes to bail conditions...", author_name: "Hon. Robert Kim", author_citizenid: "JUD02", created_at: "2026-03-20T08:00:00Z" },
 			];
-			mounted = true;
-			return;
+		} else {
+			if (recordId !== undefined) statusFilter = "all";
+			await loadDocuments();
 		}
-		await loadDocuments();
 		mounted = true;
-	});
+		if (recordId !== undefined) await selectDocument(recordId);
+	}
 
 	async function loadDocuments() {
 		isLoading = true;
@@ -174,6 +183,7 @@
 	}
 
 	function goBack() {
+		tabService.clearActiveRecord("Legal Documents");
 		selectedDocument = null;
 		editContent = "";
 		if (!isEnvBrowser()) loadDocuments();
@@ -259,10 +269,12 @@
 </script>
 
 <div class="page">
-	{#if selectedDocument}
+	{#if restoringRecord && !selectedDocument}
+		<RecordLoading />
+	{:else if selectedDocument}
 		<!-- DETAIL / EDITOR VIEW -->
 		<div class="topbar">
-			<button class="back-btn" onclick={goBack}>
+			<button class="back-btn" onclick={goBack} oncontextmenu={(event) => tabService.openInNewTab(event, "Legal Documents")}>
 				<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
 				Back to Documents
 			</button>
@@ -370,7 +382,7 @@
 				</div>
 				<div class="table-body">
 					{#each allFilteredDocs as item}
-						<button class="table-row" onclick={() => selectDocument(item.id)}>
+						<button class="table-row" {...tabService.recordLink("Legal Documents", item.id, () => selectDocument(item.id))}>
 							<span class="row-title">{item.title}</span>
 							<span><span class="pill {getTypePillClass(item.type)}">{formatLabel(item.type)}</span></span>
 							<span><span class="pill {getStatusPillClass(item.status)}">{formatLabel(item.status)}</span></span>
