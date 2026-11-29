@@ -403,14 +403,29 @@
 		}
 	}
 
-	function parseEvidence(evidence: string | undefined): string[] {
-		if (!evidence) return [];
+	function parseEvidence(evidence: unknown): string[] {
 		try {
-			const parsed = JSON.parse(evidence);
-			if (Array.isArray(parsed)) return parsed;
-			return [];
+			const entries: unknown = typeof evidence === "string" ? JSON.parse(evidence) : evidence;
+			if (!Array.isArray(entries)) return [];
+			return entries.flatMap((entry: unknown) => {
+				const url = typeof entry === "object" && entry !== null && "url" in entry ? entry.url : entry;
+				return typeof url === "string" && url.trim() ? [url.trim()] : [];
+			});
 		} catch {
 			return [];
+		}
+	}
+
+	async function copyEvidenceLink(url: string) {
+		try {
+			if (isEnvBrowser()) {
+				await navigator.clipboard.writeText(url);
+			} else {
+				await fetchNui("copyToClipboard", { text: url });
+			}
+			globalNotifications.success("Evidence URL copied");
+		} catch {
+			globalNotifications.error("Could not copy evidence URL");
 		}
 	}
 
@@ -567,11 +582,11 @@
 							<div class="section">
 								<div class="section-title">Evidence</div>
 								<div class="evidence-links">
-									{#each evidenceLinks as link, i}
-										<a href={link} target="_blank" rel="noopener noreferrer" class="evidence-link">
-											<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-											Evidence #{i + 1}
-										</a>
+									{#each evidenceLinks as url}
+										<button type="button" class="action-btn evidence-link" onclick={() => copyEvidenceLink(url)}>
+											<span class="evidence-url">{url}</span>
+											<span>Copy</span>
+										</button>
 									{/each}
 								</div>
 							</div>
@@ -1070,8 +1085,8 @@
 		gap: 0;
 	}
 
-
 	.detail-main {
+		min-width: 0;
 		display: flex;
 		flex-direction: column;
 		gap: 0;
@@ -1251,18 +1266,16 @@
 	}
 
 	.evidence-link {
-		display: inline-flex;
+		display: flex;
 		align-items: center;
-		gap: 5px;
-		color: rgba(var(--accent-text-rgb), 0.7);
-		font-size: 11px;
-		text-decoration: none;
-		transition: color 0.1s;
+		justify-content: space-between;
+		gap: 8px;
+		text-align: left;
+		white-space: normal;
 	}
 
-	.evidence-link:hover {
-		color: rgba(var(--accent-text-rgb), 0.9);
-		text-decoration: underline;
+	.evidence-url {
+		overflow-wrap: anywhere;
 	}
 
 	/* ===== NOTES ===== */
