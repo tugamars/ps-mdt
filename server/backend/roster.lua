@@ -395,6 +395,9 @@ end)
 -- Get job grades for a specific department
 ps.registerCallback('ps-mdt:server:getJobGrades', function(source, payload)
     local src = source
+    if Config.RosterManagement.rank == false then
+        return {}
+    end
     if not CheckAuth(src) then return {} end
     if not CheckPermission(src, 'roster_manage_officers') then return {} end
 
@@ -420,6 +423,9 @@ end)
 -- Promote/demote an officer (change their job grade)
 ps.registerCallback('ps-mdt:server:promoteOfficer', function(source, payload)
     local src = source
+    if Config.RosterManagement.rank == false then
+        return { success = false, message = 'Rank management is disabled' }
+    end
     if not CheckAuth(src) then return { success = false, message = 'Unauthorized' } end
     if not CheckPermission(src, 'roster_manage_officers') then
         return { success = false, message = 'No permission to manage officers' }
@@ -474,6 +480,9 @@ end)
 -- Fire an officer (set their job to unemployed)
 ps.registerCallback('ps-mdt:server:fireOfficer', function(source, payload)
     local src = source
+    if Config.RosterManagement.rank == false then
+        return { success = false, message = 'Rank management is disabled' }
+    end
     if not CheckAuth(src) then return { success = false, message = 'Unauthorized' } end
     if not CheckPermission(src, 'roster_manage_officers') then
         return { success = false, message = 'No permission to manage officers' }
@@ -513,6 +522,9 @@ end)
 -- Update officer callsign (wrapper around existing setCallsign for NUI)
 ps.registerCallback('ps-mdt:server:updateOfficerCallsign', function(source, payload)
     local src = source
+    if Config.RosterManagement.callsign == false then
+        return { success = false, message = 'Callsign management is disabled' }
+    end
     if not CheckAuth(src) then return { success = false, message = 'Unauthorized' } end
     if not CheckPermission(src, 'roster_manage_officers') then
         return { success = false, message = 'No permission to manage officers' }

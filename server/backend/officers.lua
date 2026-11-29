@@ -18,6 +18,13 @@ ps.registerCallback(resourceName .. ':server:setCallsign', function(source, payl
     local src = source
     if not CheckAuth(src) then return { success = false, message = 'Unauthorized' } end
 
+    if Config.RosterManagement.callsign == false then
+        return { success = false, message = 'Callsign management is disabled' }
+    end
+    if not CheckPermission(src, 'roster_manage_officers') then
+        return { success = false, message = 'No permission to manage officers' }
+    end
+
     payload = payload or {}
     local cid = payload.citizenid or payload.cid
     local newCallsign = payload.callsign or payload.newcallsign

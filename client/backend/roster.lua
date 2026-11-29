@@ -1,6 +1,8 @@
 RegisterNUICallback('getRoster', function(data, cb)
     if not MDTOpen then cb({}) return end
     local rosterList = ps.callback('ps-mdt:server:getRosterList')
+    rosterList = rosterList or {}
+    rosterList.management = Config.RosterManagement
     cb(rosterList)
 end)
 

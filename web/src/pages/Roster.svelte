@@ -71,6 +71,7 @@
 	// Boss panel state
 	let showBossPanel = $state(false);
 	let bossPanelTab = $state<"rank" | "callsign" | "certs" | "awards" | "ppr" | "fto" | "ia_history">("rank");
+	let management = $state<{ rank?: boolean; callsign?: boolean }>({});
 	let iaHistory = $state<Array<{ id: number; complaint_number: string; category: string; status: string; created_at: string }>>([]);
 	let iaHistoryLoading = $state(false);
 	let pprHistory = $state<Array<{ id: number; ppr_number: string; category: string; title: string; author_name: string; incident_date?: string; created_at: string }>>([]);
@@ -242,6 +243,7 @@
 		try {
 			isLoading = true;
 			const response = await fetchNui(NUI_EVENTS.ROSTER.GET_ROSTER);
+			management = response.management ?? {};
 			officers = Array.isArray(response.roster) ? response.roster : [];
 			activeUnits = Array.isArray(response.activeUnits)
 				? response.activeUnits
@@ -313,11 +315,11 @@
 		showFireConfirm = false;
 
 		if (canManageOfficers) {
-			bossPanelTab = "rank";
+			bossPanelTab = management.rank !== false ? "rank" : management.callsign !== false ? "callsign" : "awards";
 			showBossPanel = true;
 			await Promise.all([
 				canManageCerts && loadOfficerTags(),
-				loadJobGrades(officer.department || "police"),
+				management.rank !== false && loadJobGrades(officer.department || "police"),
 			]);
 		} else {
 			showCertModal = true;
@@ -778,14 +780,18 @@
 			</div>
 
 			<div class="boss-tabs">
-				<button class="boss-tab" class:active={bossPanelTab === "rank"} onclick={() => { bossPanelTab = "rank"; showFireConfirm = false; }}>
-					<span class="material-icons boss-tab-icon">military_tech</span>
-					Rank
-				</button>
-				<button class="boss-tab" class:active={bossPanelTab === "callsign"} onclick={() => { bossPanelTab = "callsign"; showFireConfirm = false; }}>
-					<span class="material-icons boss-tab-icon">badge</span>
-					Callsign
-				</button>
+				{#if management.rank !== false}
+					<button class="boss-tab" class:active={bossPanelTab === "rank"} onclick={() => { bossPanelTab = "rank"; showFireConfirm = false; }}>
+						<span class="material-icons boss-tab-icon">military_tech</span>
+						Rank
+					</button>
+				{/if}
+				{#if management.callsign !== false}
+					<button class="boss-tab" class:active={bossPanelTab === "callsign"} onclick={() => { bossPanelTab = "callsign"; showFireConfirm = false; }}>
+						<span class="material-icons boss-tab-icon">badge</span>
+						Callsign
+					</button>
+				{/if}
 				<button class="boss-tab" class:active={bossPanelTab === "awards"} onclick={() => { bossPanelTab = "awards"; showFireConfirm = false; }}>
 					<span class="material-icons boss-tab-icon">emoji_events</span>
 					Awards

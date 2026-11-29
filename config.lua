@@ -12,6 +12,11 @@ Config.ChargeCodeTypes = {
 Config.Debug = false -- Enable/disable debug mode (boolean)
 Config.OnlyShowOnDuty = true -- Only allow the MDT to be opened when on duty (boolean)
 
+Config.RosterManagement = {
+    rank = true, -- Rank changes and dismissal
+    callsign = true,
+}
+
 -- Add a list of modules to load
 Config.Modules = {
     'example_module'
