@@ -44,6 +44,14 @@ function CheckAuth(source, silent)
     end
 end
 
+local function readRolePermissions(value)
+    if type(value) == 'table' then return value end
+    if type(value) ~= 'string' then return nil end
+
+    local ok, decoded = pcall(json.decode, value)
+    if ok and type(decoded) == 'table' then return decoded end
+end
+
 -- Check if a player has a specific permission (by job + grade lookup)
 function CheckPermission(source, permName)
     if not source or not permName then return false end
@@ -72,8 +80,8 @@ function CheckPermission(source, permName)
     -- Check database
     local row = MySQL.single.await('SELECT permissions FROM mdt_permission_roles WHERE job = ? AND grade = ?', { jobName, tonumber(gradeStr) })
     if row and row.permissions then
-        local ok, decoded = pcall(json.decode, row.permissions)
-        if ok and type(decoded) == 'table' then
+        local decoded = readRolePermissions(row.permissions)
+        if decoded then
             for _, p in ipairs(decoded) do
                 if p == permName then return true end
             end
@@ -283,13 +291,13 @@ ps.registerCallback(tostring(GetCurrentResourceName())..':server:getMyPermission
         print(debugPrefix .. ' mdt_permission_roles result=' .. (row and json.encode(row) or 'nil'))
     end
     if row and row.permissions then
-        local ok, decoded = pcall(json.decode, row.permissions)
+        local decoded = readRolePermissions(row.permissions)
         if debugPermissions then
-            print(('%s decodeOk=%s decodedType=%s decoded=%s'):format(
-                debugPrefix, tostring(ok), type(decoded), ok and json.encode(decoded) or tostring(decoded)
+            print(('%s storedType=%s permissionCount=%s'):format(
+                debugPrefix, type(row.permissions), decoded and tostring(#decoded) or 'invalid'
             ))
         end
-        if ok and type(decoded) == 'table' then
+        if decoded then
             return { permissions = appendAcePermissions(src, decoded), isBoss = false }
         end
     end
