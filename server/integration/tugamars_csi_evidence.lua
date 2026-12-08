@@ -438,7 +438,7 @@ AddEventHandler('tugamars_csi:server:OnProcessingComplete', function(src, proces
     local mugshotUrl = valueOrNil(processingRecordData.mugshotUrl)
     if not mugshotUrl then return end
 
-    citizenid = valueOrNil(citizenid)
+    citizenid = valueOrNil(processingRecordData.uid)
     if not citizenid then
         if ps and ps.warn then
             ps.warn('[CSI Evidence] Processing completed with a mugshot URL but no citizen ID')
