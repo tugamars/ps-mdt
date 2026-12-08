@@ -142,6 +142,20 @@ local function safeQuery(query, params)
     return rows or {}
 end
 
+local function getOverdueTicketWarningCount(citizenId)
+    local threshold = Config.Tickets.overdueWarningThreshold
+    if threshold <= 0 then return 0 end
+
+    local overdue = safeQuery([[
+        SELECT COUNT(*) AS ticket_count
+        FROM mdt_sentencing_actions
+        WHERE citizenid = ? AND action = 'fine' AND status = 'overdue'
+        HAVING COUNT(*) >= ?
+    ]], { citizenId, threshold })
+
+    return overdue[1] and tonumber(overdue[1].ticket_count) or 0
+end
+
 -- getCitizens - pulls citizens from database with pagination support
 ps.registerCallback(resourceName .. ':server:getCitizens', function(source, page, searchQuery)
     local src = source
@@ -752,6 +766,7 @@ ps.registerCallback(resourceName .. ':server:getCitizenProfile', function(source
             gallery = profileGallery,
             activeWarrants = activeWarrants,
             activeBolos = activeBoloDetails,
+            overdueTicketWarningCount = getOverdueTicketWarningCount(citizenid),
             evidence = evidence,
             weapons = weapons,
             linkedReports = linkedReports,

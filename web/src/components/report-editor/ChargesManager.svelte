@@ -89,6 +89,10 @@
 	function getFineStatusLabel(action: SentencingAction | undefined): string {
 		if (!action) return "Fine not issued";
 		if (isPaid(action)) return "Invoice paid";
+		const reference = action.externalReference?.trim();
+		if (reference && (!action.status || action.status.toLowerCase() === "pending")) {
+			return `Invoice pending (${reference})`;
+		}
 		const status = action.status ? action.status.charAt(0).toUpperCase() + action.status.slice(1) : "Pending";
 		return `Invoice ${status}`;
 	}

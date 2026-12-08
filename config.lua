@@ -12,14 +12,18 @@ Config.ChargeCodeTypes = {
 Config.Debug = false -- Enable/disable debug mode (boolean)
 Config.OnlyShowOnDuty = true -- Only allow the MDT to be opened when on duty (boolean)
 
+Config.Tickets = {
+    dueDays = 7, -- Number of days from issuance until a new ticket is due
+    overdueWarningThreshold = 3, -- Show a profile warning at this many overdue tickets. Set to 0 to disable.
+}
+
 Config.RosterManagement = {
-    rank = true, -- Rank changes and dismissal
-    callsign = true,
+    rank = false, -- Rank changes and dismissal
+    callsign = false,
 }
 
 -- Add a list of modules to load
 Config.Modules = {
-    'example_module'
 }
 
 -- Civilian Access Settings

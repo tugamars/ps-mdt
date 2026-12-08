@@ -77,6 +77,7 @@
 		customLicenses?: CustomLicenseStatus[];
 		activeBolos?: Array<{ id: number; reportId: string; type: string; notes?: string }>;
 		activeWarrants?: Array<{ reportid: number; expirydate: string }>;
+		overdueTicketWarningCount?: number;
 		evidence?: Array<{
 			id: number;
 			case_id?: number;
@@ -1099,6 +1100,11 @@
 
 				<!-- Main content -->
 				<div class="profile-main">
+					{#if typeof selectedProfile.overdueTicketWarningCount === "number" && selectedProfile.overdueTicketWarningCount > 0}
+						<div class="panel-caution caution-warning">
+							Overdue tickets ({selectedProfile.overdueTicketWarningCount})
+						</div>
+					{/if}
 					<div class="sections-grid">
 						<!-- Active Warrants -->
 						<div class="panel" class:panel-danger={hasActiveWarrants}>

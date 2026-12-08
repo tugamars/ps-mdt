@@ -10,8 +10,8 @@ local function getOfficerJobName(source)
     return jobName:gsub('^business_', '')
 end
 
-local function getDueAt(days)
-    return os.date('!%Y-%m-%d %H:%M:%S', os.time() + ((days or 7) * 86400))
+local function getTicketDueAt()
+    return os.date('!%Y-%m-%d %H:%M:%S', os.time() + Config.Tickets.dueDays * 86400)
 end
 
 local function trim(value)
@@ -309,7 +309,7 @@ function SentencingIntegration.IssueFine(source, payload)
         items = items,
         notes = payload.notes,
         reference = payload.reference,
-        dueAt = getDueAt(7)
+        dueAt = getTicketDueAt()
     })
 
     if result and result.ok then
@@ -346,16 +346,19 @@ function SentencingIntegration.SendToJail(source, payload)
     }
 end
 
-RegisterNetEvent('bs_core:updateInvoiceStatus', function(id, status, paidAt)
+AddEventHandler('bs_core:updateInvoiceStatus', function(id, status, paidAt)
     if not id then return end
 
+    status = tostring(status or 'unknown')
     MySQL.update.await([[
         UPDATE mdt_sentencing_actions
-        SET status = ?, paid_at = ?
+        SET status = ?, paid_at = NULLIF(?, '')
         WHERE action = 'fine' AND external_id = ?
+          AND (? <> 'overdue' OR status IN ('pending', 'issued', 'overdue'))
     ]], {
-        tostring(status or 'unknown'),
-        paidAt,
-        tostring(id)
+        status,
+        paidAt or '',
+        tostring(id),
+        status
     })
 end)
